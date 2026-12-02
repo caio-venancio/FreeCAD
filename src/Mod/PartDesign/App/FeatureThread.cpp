@@ -58,7 +58,7 @@ Thread::Thread()
 {
     addSubType = FeatureAddSub::Additive;
 
-    threadUtils.executeReadThreadDefinitions();
+    threadManager.executeReadThreadDefinitions();
 
     ADD_PROPERTY_TYPE(
         ThreadType,
@@ -67,7 +67,7 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Thread type")
     );
-    ThreadType.setEnums(threadUtils.getThreadTypeEnums());
+    ThreadType.setEnums(threadManager.getThreadTypeEnums());
 
     ADD_PROPERTY_TYPE(
         ThreadTypeName,
@@ -76,7 +76,7 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Thread type name")
     );
-    ThreadTypeName.setEnums(threadUtils.getThreadTypeNameEnums());
+    ThreadTypeName.setEnums(threadManager.getThreadTypeNameEnums());
 
     ADD_PROPERTY_TYPE(
         ThreadDiameter,
@@ -93,7 +93,7 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Thread size")
     );
-    ThreadSize.setEnums(threadUtils.getThreadDiameterLabels(ThreadType.getValue()));
+    ThreadSize.setEnums(threadManager.getThreadDiameterLabels(ThreadType.getValue()));
 
     ADD_PROPERTY_TYPE(
         ThreadSeries,
@@ -102,7 +102,7 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Pitch series")
     );
-    ThreadSeries.setEnums(threadUtils.getThreadSeries(ThreadType.getValue()));
+    ThreadSeries.setEnums(threadManager.getThreadSeries(ThreadType.getValue()));
 
     ADD_PROPERTY_TYPE(
         ThreadSizePitch,
@@ -111,7 +111,7 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Thread size")
     );
-    ThreadSizePitch.setEnums(threadUtils.getThreadPitches(
+    ThreadSizePitch.setEnums(threadManager.getThreadPitches(
         ThreadType.getValue(),
         ThreadSize.getValue(),
         getThreadSeriesName()
@@ -391,7 +391,7 @@ try {
     Diameter.setValue(diameter);
 
     const std::string series = getThreadSeriesName();
-    const ThreadUtils::CustomThreadValues custom = getCustomThreadValues();
+    const CustomThreadValues custom = getCustomThreadValues();
     const bool truncated = isThreadTruncated();
 
     int nearestSize = -1;
@@ -399,7 +399,7 @@ try {
     double definedDiameter = 0.0;
     if (custom.size) {
         nearestSize = ThreadSize.getValue();
-        definedDiameter = threadUtils.getSupportDiameter(
+        definedDiameter = threadManager.getSupportDiameter(
             ThreadType.getValue(),
             ThreadSize.getValue(),
             ThreadSizePitch.getValue(),
@@ -410,10 +410,10 @@ try {
         );
     }
     else if (!IsInternal.getValue()) {
-        const std::vector<double> diameters = threadUtils.getThreadDiameterValues(
+        const std::vector<double> diameters = threadManager.getThreadDiameterValues(
             ThreadType.getValue()
         );
-        nearestSize = threadUtils.findNearestThreadSize(ThreadType.getValue(), diameter);
+        nearestSize = threadManager.findNearestThreadSize(ThreadType.getValue(), diameter);
         if (nearestSize < 0 || nearestSize >= static_cast<int>(diameters.size())) {
             return new App::DocumentObjectExecReturn(
                 QT_TRANSLATE_NOOP("Exception", "Thread error: Thread size index out of definition range.")
@@ -422,7 +422,7 @@ try {
         definedDiameter = diameters[nearestSize];
     }
     else {
-        const auto selection = threadUtils.findNearestMinorThreadSize(
+        const auto selection = threadManager.findNearestMinorThreadSize(
             ThreadType.getValue(),
             diameter,
             series,
@@ -468,7 +468,7 @@ try {
         std::string msg = "Thread error: Selected " + threadKind
             + " thread does not match the support diameter " + formatMillimeters(diameter) + " mm.";
         try {
-            const double supportDiameter = threadUtils.getSupportDiameter(
+            const double supportDiameter = threadManager.getSupportDiameter(
                 ThreadType.getValue(),
                 ThreadSize.getValue(),
                 ThreadSizePitch.getValue(),
@@ -535,7 +535,7 @@ try {
             }
             double supportDiameter = diameter;
             if (!IsInternal.getValue()) {
-                externalMinorDiameter = threadUtils.getMinorDiameter(
+                externalMinorDiameter = threadManager.getMinorDiameter(
                     ThreadType.getValue(),
                     ThreadSize.getValue(),
                     ThreadSizePitch.getValue(),
@@ -807,7 +807,7 @@ void Thread::onDocumentRestored()
 
     if (ThreadType.isValid() && ThreadSize.isValid()) {
         try {
-            const auto labels = threadUtils.getThreadDiameterLabels(ThreadType.getValue());
+            const auto labels = threadManager.getThreadDiameterLabels(ThreadType.getValue());
             const auto saved = ThreadSize.getEnumVector();
             if (labels != saved && labels.size() == saved.size()) {
                 const long index = ThreadSize.getValue();
@@ -822,7 +822,7 @@ void Thread::onDocumentRestored()
 
     if (ThreadType.isValid()) {
         try {
-            const auto series = threadUtils.getThreadSeries(ThreadType.getValue());
+            const auto series = threadManager.getThreadSeries(ThreadType.getValue());
             if (series != ThreadSeries.getEnumVector()) {
                 const long pitchIndex = ThreadSizePitch.getValue();
                 const std::string savedSeries = getThreadSeriesName();
@@ -862,7 +862,7 @@ bool Thread::isPitchSelectable() const
         return false;
     }
     try {
-        return threadUtils.threadPitchSelectable(ThreadType.getValue());
+        return threadManager.threadPitchSelectable(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return true;
@@ -875,7 +875,7 @@ bool Thread::allowsLeftHand() const
         return false;
     }
     try {
-        return threadUtils.threadAllowsLeftHand(ThreadType.getValue());
+        return threadManager.threadAllowsLeftHand(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return true;
@@ -888,7 +888,7 @@ bool Thread::allowsCustomPitch() const
         return false;
     }
     try {
-        return threadUtils.threadAllowsCustomPitch(ThreadType.getValue());
+        return threadManager.threadAllowsCustomPitch(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return false;
@@ -901,7 +901,7 @@ bool Thread::allowsCustomSize() const
         return false;
     }
     try {
-        return threadUtils.threadAllowsCustomSize(ThreadType.getValue());
+        return threadManager.threadAllowsCustomSize(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return false;
@@ -914,7 +914,7 @@ bool Thread::allowsTruncation() const
         return false;
     }
     try {
-        return threadUtils.threadAllowsTruncation(ThreadType.getValue());
+        return threadManager.threadAllowsTruncation(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return false;
@@ -932,7 +932,7 @@ bool Thread::isSeriesFirst() const
         return false;
     }
     try {
-        return threadUtils.threadSeriesFirst(ThreadType.getValue());
+        return threadManager.threadSeriesFirst(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return false;
@@ -942,7 +942,7 @@ bool Thread::isSeriesFirst() const
 std::vector<std::string> Thread::getThreadSeriesNames(int threadType) const
 {
     try {
-        return threadUtils.getThreadSeries(threadType);
+        return threadManager.getThreadSeries(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -955,7 +955,7 @@ bool Thread::hasThreadClasses() const
         return false;
     }
     try {
-        return threadUtils.threadHasClasses(ThreadType.getValue(), IsInternal.getValue());
+        return threadManager.threadHasClasses(ThreadType.getValue(), IsInternal.getValue());
     }
     catch (const Base::Exception&) {
         return false;
@@ -985,13 +985,13 @@ bool Thread::threadTypeMatchesFace(int threadType) const
         return true;
     }
     try {
-        if (!IsInternal.getValue() && threadUtils.threadIsInternalOnly(threadType)) {
+        if (!IsInternal.getValue() && threadManager.threadIsInternalOnly(threadType)) {
             return false;
         }
-        if (IsInternal.getValue() && threadUtils.threadIsExternalOnly(threadType)) {
+        if (IsInternal.getValue() && threadManager.threadIsExternalOnly(threadType)) {
             return false;
         }
-        const bool conicalThread = threadUtils.threadIsConical(threadType);
+        const bool conicalThread = threadManager.threadIsConical(threadType);
         return (kind == FaceKind::Cone) ? conicalThread : !conicalThread;
     }
     catch (const Base::Exception&) {
@@ -1002,7 +1002,7 @@ bool Thread::threadTypeMatchesFace(int threadType) const
 std::vector<int> Thread::getThreadTypeGroupMembers(int threadType) const
 {
     try {
-        return threadUtils.getThreadTypeGroupMembers(threadType);
+        return threadManager.getThreadTypeGroupMembers(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1012,7 +1012,7 @@ std::vector<int> Thread::getThreadTypeGroupMembers(int threadType) const
 std::vector<int> Thread::getThreadSeriesGroupMembers(int threadType) const
 {
     try {
-        return threadUtils.getThreadSeriesGroupMembers(threadType);
+        return threadManager.getThreadSeriesGroupMembers(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1022,7 +1022,7 @@ std::vector<int> Thread::getThreadSeriesGroupMembers(int threadType) const
 std::string Thread::getThreadStandardName(int threadType) const
 {
     try {
-        return threadUtils.getThreadStandardName(threadType);
+        return threadManager.getThreadStandardName(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1032,7 +1032,7 @@ std::string Thread::getThreadStandardName(int threadType) const
 std::vector<double> Thread::getThreadDiameterValues(int threadType) const
 {
     try {
-        return threadUtils.getThreadDiameterValues(threadType);
+        return threadManager.getThreadDiameterValues(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1042,7 +1042,7 @@ std::vector<double> Thread::getThreadDiameterValues(int threadType) const
 std::vector<std::string> Thread::getThreadDiameterLabels(int threadType) const
 {
     try {
-        return threadUtils.getThreadDiameterLabels(threadType);
+        return threadManager.getThreadDiameterLabels(threadType);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1052,7 +1052,7 @@ std::vector<std::string> Thread::getThreadDiameterLabels(int threadType) const
 std::vector<std::string> Thread::getThreadSeriesForSize(int threadType, int sizeIndex) const
 {
     try {
-        return threadUtils.getThreadSeriesForSize(threadType, sizeIndex);
+        return threadManager.getThreadSeriesForSize(threadType, sizeIndex);
     }
     catch (const Base::Exception&) {
         return {};
@@ -1062,7 +1062,7 @@ std::vector<std::string> Thread::getThreadSeriesForSize(int threadType, int size
 std::string Thread::getPitchUnit() const
 {
     try {
-        return threadUtils.getPitchUnit(ThreadType.getValue());
+        return threadManager.getPitchUnit(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return "mm";
@@ -1072,7 +1072,7 @@ std::string Thread::getPitchUnit() const
 std::string Thread::getCustomSizeUnit() const
 {
     try {
-        return threadUtils.getCustomSizeUnit(ThreadType.getValue());
+        return threadManager.getCustomSizeUnit(ThreadType.getValue());
     }
     catch (const Base::Exception&) {
         return "mm";
@@ -1082,7 +1082,7 @@ std::string Thread::getCustomSizeUnit() const
 int Thread::getRTypeVariant(int threadType) const
 {
     try {
-        return threadUtils.getRTypeVariant(threadType);
+        return threadManager.getRTypeVariant(threadType);
     }
     catch (const Base::Exception&) {
         return -1;
@@ -1092,7 +1092,7 @@ int Thread::getRTypeVariant(int threadType) const
 int Thread::getRTypeBase(int threadType) const
 {
     try {
-        return threadUtils.getRTypeBase(threadType);
+        return threadManager.getRTypeBase(threadType);
     }
     catch (const Base::Exception&) {
         return -1;
@@ -1102,7 +1102,7 @@ int Thread::getRTypeBase(int threadType) const
 int Thread::getDecimalVariant(int threadType) const
 {
     try {
-        return threadUtils.getDecimalVariant(threadType);
+        return threadManager.getDecimalVariant(threadType);
     }
     catch (const Base::Exception&) {
         return -1;
@@ -1112,7 +1112,7 @@ int Thread::getDecimalVariant(int threadType) const
 int Thread::getDecimalBase(int threadType) const
 {
     try {
-        return threadUtils.getDecimalBase(threadType);
+        return threadManager.getDecimalBase(threadType);
     }
     catch (const Base::Exception&) {
         return -1;
@@ -1125,7 +1125,7 @@ void Thread::updateThreadClasses()
     const bool isNone = !ThreadType.isValid()
         || std::string(ThreadType.getValueAsString()) == "None";
     if (!isNone) {
-        classes = threadUtils.getThreadClasses(ThreadType.getValue(), IsInternal.getValue());
+        classes = threadManager.getThreadClasses(ThreadType.getValue(), IsInternal.getValue());
     }
 
     if (classes != ThreadClass.getEnumVector()) {
@@ -1136,12 +1136,12 @@ void Thread::updateThreadClasses()
 
 void Thread::updateThreadTypeEnums()
 {
-    const std::vector<std::string> names = threadUtils.getThreadTypeNameEnums();
+    const std::vector<std::string> names = threadManager.getThreadTypeNameEnums();
     if (names != ThreadTypeName.getEnumVector()) {
         ThreadTypeName.setEnums(names);
     }
 
-    const std::vector<std::string> ids = threadUtils.getThreadTypeEnums();
+    const std::vector<std::string> ids = threadManager.getThreadTypeEnums();
     if (ids == ThreadType.getEnumVector() || !ThreadType.isValid()) {
         syncThreadTypeName();
         return;
@@ -1180,7 +1180,7 @@ void Thread::updateThreadDesignation()
     if (ThreadType.isValid() && ThreadSize.isValid() && ThreadSizePitch.isValid()) {
         const std::string threadClass = ThreadClass.isValid() ? ThreadClass.getValueAsString()
                                                               : "";
-        designation = threadUtils.getThreadDesignations(
+        designation = threadManager.getThreadDesignations(
             ThreadType.getValue(),
             ThreadSize.getValue(),
             ThreadSizePitch.getValue(),
@@ -1202,9 +1202,9 @@ std::string Thread::getThreadSeriesName() const
     return ThreadSeries.isValid() ? std::string(ThreadSeries.getValueAsString()) : std::string();
 }
 
-ThreadUtils::CustomThreadValues Thread::getCustomThreadValues() const
+CustomThreadValues Thread::getCustomThreadValues() const
 {
-    ThreadUtils::CustomThreadValues custom;
+    CustomThreadValues custom;
     const bool customSize = UseCustomThreadSize.getValue() && allowsCustomSize();
     if ((UseCustomThreadPitch.getValue() || customSize) && allowsCustomPitch()) {
         custom.pitch = CustomThreadPitch.getValue();
@@ -1220,10 +1220,10 @@ void Thread::updateThreadSeries()
     std::vector<std::string> series;
     std::vector<std::string> seriesForSize;
     if (ThreadType.isValid()) {
-        series = threadUtils.getThreadSeries(ThreadType.getValue());
+        series = threadManager.getThreadSeries(ThreadType.getValue());
         if (ThreadSize.isValid()) {
             seriesForSize
-                = threadUtils.getThreadSeriesForSize(ThreadType.getValue(), ThreadSize.getValue());
+                = threadManager.getThreadSeriesForSize(ThreadType.getValue(), ThreadSize.getValue());
         }
     }
 
@@ -1254,7 +1254,7 @@ void Thread::updateThreadSizePitches()
         ThreadSizePitch.setEnums(std::vector<std::string> {});
         return;
     }
-    ThreadSizePitch.setEnums(threadUtils.getThreadPitches(
+    ThreadSizePitch.setEnums(threadManager.getThreadPitches(
         ThreadType.getValue(),
         ThreadSize.getValue(),
         getThreadSeriesName()
@@ -1281,7 +1281,7 @@ void Thread::updateTruncationStatus(bool applyDefault)
     const std::string standard = allowed ? getThreadStandardName(ThreadType.getValue())
                                          : std::string();
     if (applyDefault && allowed && standard != truncationStandard) {
-        const bool truncatedDefault = threadUtils.getThreadTruncatedDefault(ThreadType.getValue());
+        const bool truncatedDefault = threadManager.getThreadTruncatedDefault(ThreadType.getValue());
         if (truncatedDefault != ThreadTruncated.getValue()) {
             ThreadTruncated.setValue(truncatedDefault);
         }
@@ -1296,7 +1296,7 @@ void Thread::roundCustomThreadSize()
     }
     try {
         const double size = CustomThreadSize.getValue();
-        const double rounded = threadUtils.roundCustomThreadSize(ThreadType.getValue(), size);
+        const double rounded = threadManager.roundCustomThreadSize(ThreadType.getValue(), size);
         if (std::abs(rounded - size) > Precision::Confusion()) {
             CustomThreadSize.setValue(rounded);
         }
@@ -1314,7 +1314,7 @@ void Thread::seedCustomThreadValues()
     try {
         const bool wantsPitch = UseCustomThreadPitch.getValue() || UseCustomThreadSize.getValue();
         if (wantsPitch && CustomThreadPitch.getValue() <= 0.0) {
-            const double pitch = threadUtils.getThreadPitch(
+            const double pitch = threadManager.getThreadPitch(
                 ThreadType.getValue(),
                 ThreadSize.getValue(),
                 ThreadSizePitch.getValue(),
@@ -1325,7 +1325,7 @@ void Thread::seedCustomThreadValues()
             }
         }
         if (UseCustomThreadSize.getValue() && CustomThreadSize.getValue() <= 0.0) {
-            const auto diameters = threadUtils.getThreadDiameterValues(ThreadType.getValue());
+            const auto diameters = threadManager.getThreadDiameterValues(ThreadType.getValue());
             const long size = ThreadSize.getValue();
             if (size >= 0 && static_cast<size_t>(size) < diameters.size()) {
                 CustomThreadSize.setValue(diameters[size]);
@@ -1352,7 +1352,7 @@ try {
         if (ThreadType.isValid()) {
             type = ThreadType.getValueAsString();
             if (prop == &ThreadType) {
-                ThreadSize.setEnums(threadUtils.getThreadDiameterLabels(ThreadType.getValue()));
+                ThreadSize.setEnums(threadManager.getThreadDiameterLabels(ThreadType.getValue()));
                 if (!ThreadSize.isValid() && ThreadSize.hasEnums()) {
                     ThreadSize.setValue(0L);
                 }
@@ -1492,11 +1492,11 @@ try {
 
         IsInternal.setValue(isInternal);
 
-        const ThreadUtils::CustomThreadValues custom = getCustomThreadValues();
+        const CustomThreadValues custom = getCustomThreadValues();
         const bool truncated = isThreadTruncated();
         if (custom.size) {
             const double size = IsInternal.getValue()
-                ? threadUtils.getMajorDiameterForMinor(
+                ? threadManager.getMajorDiameterForMinor(
                       ThreadType.getValue(),
                       diameter,
                       *custom.pitch,
@@ -1513,10 +1513,10 @@ try {
         int nearestSize = -1;
         int nearestPitch = -1;
         if (!IsInternal.getValue()) {
-            nearestSize = threadUtils.findNearestThreadSize(ThreadType.getValue(), diameter);
+            nearestSize = threadManager.findNearestThreadSize(ThreadType.getValue(), diameter);
         }
         else {
-            const auto selection = threadUtils.findNearestMinorThreadSize(
+            const auto selection = threadManager.findNearestMinorThreadSize(
                 ThreadType.getValue(),
                 diameter,
                 getThreadSeriesName(),
@@ -1529,13 +1529,13 @@ try {
             }
         }
 
-        const auto sizes = threadUtils.getThreadDiameterValues(ThreadType.getValue());
+        const auto sizes = threadManager.getThreadDiameterValues(ThreadType.getValue());
         if (nearestSize >= 0 && static_cast<size_t>(nearestSize) < sizes.size()
             && nearestSize != ThreadSize.getValue()) {
             ThreadSize.setValue(nearestSize);
         }
         if (nearestPitch >= 0 && ThreadSize.isValid()) {
-            const auto pitches = threadUtils.getThreadPitches(
+            const auto pitches = threadManager.getThreadPitches(
                 ThreadType.getValue(),
                 ThreadSize.getValue(),
                 getThreadSeriesName()
@@ -1585,7 +1585,7 @@ std::vector<gp_Pnt> Thread::getThreadLocations() const
 
 double Thread::getThreadPitch() const
 {
-    return threadUtils.getThreadPitch(
+    return threadManager.getThreadPitch(
         ThreadType.getValue(),
         ThreadSize.getValue(),
         ThreadSizePitch.getValue(),

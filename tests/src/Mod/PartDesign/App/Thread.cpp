@@ -424,10 +424,10 @@ TEST_F(ThreadTest, ThreadProfileLoaderCopiesValidNormalizedProfile)
         }
     );
 
-    PartDesign::ThreadUtils::ThreadDefinition definition;
-    PartDesign::ThreadUtils::findThreadProfiles(getDocument(), definition, "profile-test");
+    PartDesign::ThreadDefinition definition;
+    PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
-    using Status = PartDesign::ThreadUtils::ThreadDefinition::ProfileStatus;
+    using Status = PartDesign::ThreadDefinition::ProfileStatus;
     ASSERT_EQ(definition.profileStatus, Status::Valid) << definition.profileDiagnostic;
     ASSERT_TRUE(definition.profile.has_value());
     EXPECT_EQ(definition.externalProfileStatus, Status::Missing);
@@ -459,10 +459,10 @@ TEST_F(ThreadTest, ThreadProfileLoaderReadsOptionalExternalProfile)
     externalProfile[3].x = -0.8;
     createThreadProfile("ExternalThreadProfile", externalProfile);
 
-    PartDesign::ThreadUtils::ThreadDefinition definition;
-    PartDesign::ThreadUtils::findThreadProfiles(getDocument(), definition, "profile-test");
+    PartDesign::ThreadDefinition definition;
+    PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
-    using Status = PartDesign::ThreadUtils::ThreadDefinition::ProfileStatus;
+    using Status = PartDesign::ThreadDefinition::ProfileStatus;
     ASSERT_EQ(definition.profileStatus, Status::Valid) << definition.profileDiagnostic;
     ASSERT_EQ(definition.externalProfileStatus, Status::Valid)
         << definition.externalProfileDiagnostic;
@@ -484,10 +484,10 @@ TEST_F(ThreadTest, ThreadProfileLoaderRejectsOpenProfile)
         false
     );
 
-    PartDesign::ThreadUtils::ThreadDefinition definition;
-    PartDesign::ThreadUtils::findThreadProfiles(getDocument(), definition, "profile-test");
+    PartDesign::ThreadDefinition definition;
+    PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
-    using Status = PartDesign::ThreadUtils::ThreadDefinition::ProfileStatus;
+    using Status = PartDesign::ThreadDefinition::ProfileStatus;
     EXPECT_EQ(definition.profileStatus, Status::Invalid);
     EXPECT_FALSE(definition.profile.has_value());
     EXPECT_TRUE(definition.profileDiagnostic.find("closed wire") != std::string::npos);

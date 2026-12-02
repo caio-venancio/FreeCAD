@@ -33,6 +33,7 @@
 #include <gp_Pnt.hxx>
 
 #include "FeatureDressUp.h"
+#include "ThreadManager.h"
 #include "ThreadUtils.h"
 
 namespace PartDesign
@@ -128,7 +129,7 @@ public:
     std::vector<std::string> getThreadSeriesForSize(int threadType, int sizeIndex) const;
     std::string getPitchUnit() const;
     std::string getCustomSizeUnit() const;
-    ThreadUtils::CustomThreadValues getCustomThreadValues() const;
+    CustomThreadValues getCustomThreadValues() const;
     int getRTypeVariant(int threadType) const;
     int getRTypeBase(int threadType) const;
     int getDecimalVariant(int threadType) const;
@@ -161,7 +162,8 @@ private:
     void seedCustomThreadValues();
     std::string getThreadSeriesName() const;
     ThreadExtent resolveThreadExtent(const Part::TopoShape& base);
-    ThreadUtils threadUtils;
+    ThreadManager threadManager;
+    ThreadUtils threadUtils {&threadManager};
     Part::TopoShape reducedBasePreviewShape;
     std::string truncationStandard;
 };
