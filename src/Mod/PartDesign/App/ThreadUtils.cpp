@@ -911,15 +911,6 @@ static double getLateralFaceDiameterAtPoint(const TopoDS_Face& face, const gp_Pn
     return 2.0 * radius;
 }
 
-double ThreadUtils::getLateralFaceDiameter(const App::PropertyLinkSub& lateralFace)
-{
-    const TopoDS_Face face = getSelectedFace(lateralFace);
-    return getLateralFaceDiameterAtPoint(
-        face,
-        getThreadStartPoint(lateralFace, getLateralFaceAxis(face).Direction())
-    );
-}
-
 double ThreadUtils::getLateralFaceDiameter(
     const App::PropertyLinkSub& lateralFace,
     const App::PropertyLinkSub& startPlane
@@ -1077,11 +1068,6 @@ gp_Vec ThreadUtils::computePerpendicular(const gp_Vec& zDir) const
     return xDir;
 }
 
-gp_Pnt ThreadUtils::getThreadAxisOrigin(const App::PropertyLinkSub& lateralFace)
-{
-    return getLateralFaceAxis(getSelectedFace(lateralFace)).Location();
-}
-
 gp_Vec ThreadUtils::getThreadZAxis(const App::PropertyLinkSub& lateralFace) const
 {
     if (lateralFace.getValue() == nullptr) {
@@ -1209,12 +1195,6 @@ Part::TopoShape ThreadUtils::reduceExternalThreadBase(
     }
 
     return result;
-}
-
-
-gp_Dir ThreadUtils::getThreadAxisDir(const App::PropertyLinkSub& lateralFace)
-{
-    return getLateralFaceAxis(getSelectedFace(lateralFace)).Direction();
 }
 
 
@@ -1404,7 +1384,7 @@ gp_Pnt ThreadUtils::getThreadStartPoint(
     zDir.Normalize();
     const gp_Pnt axisOrigin = getThreadStartPoint(lateralFace, gp_Dir(zDir));
 
-    const gp_Dir axisDir = getThreadAxisDir(lateralFace);
+    const gp_Dir axisDir = getLateralFaceAxis(getSelectedFace(lateralFace)).Direction();
     const gp_Ax1 threadAxis(axisOrigin, axisDir);
     const gp_Lin axisLine(threadAxis);
 
@@ -1534,7 +1514,7 @@ gp_Pnt ThreadUtils::getThreadEndPoint(
     gp_Vec zDir = getThreadZAxis(lateralFace);
     zDir.Normalize();
 
-    const gp_Dir axisDir = getThreadAxisDir(lateralFace);
+    const gp_Dir axisDir = getLateralFaceAxis(getSelectedFace(lateralFace)).Direction();
     const gp_Ax1 threadAxis(startPoint, axisDir);
     const gp_Lin axisLine(threadAxis);
 

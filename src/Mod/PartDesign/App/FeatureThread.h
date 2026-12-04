@@ -112,28 +112,13 @@ public:
     std::optional<gp_Dir> getThreadNormal() const;
     const Part::TopoShape& getReducedBasePreviewShape() const;
 
-    bool isPitchSelectable() const;
-    bool allowsLeftHand() const;
-    bool allowsCustomPitch() const;
-    bool allowsCustomSize() const;
-    bool allowsTruncation() const;
+    const ThreadManager& getThreadManager() const
+    {
+        return threadManager;
+    }
+
     bool isThreadTruncated() const;
-    bool isSeriesFirst() const;
-    std::vector<std::string> getThreadSeriesNames(int threadType) const;
-    bool hasThreadClasses() const;
-    std::vector<int> getThreadTypeGroupMembers(int threadType) const;
-    std::vector<int> getThreadSeriesGroupMembers(int threadType) const;
-    std::string getThreadStandardName(int threadType) const;
-    std::vector<double> getThreadDiameterValues(int threadType) const;
-    std::vector<std::string> getThreadDiameterLabels(int threadType) const;
-    std::vector<std::string> getThreadSeriesForSize(int threadType, int sizeIndex) const;
-    std::string getPitchUnit() const;
-    std::string getCustomSizeUnit() const;
     CustomThreadValues getCustomThreadValues() const;
-    int getRTypeVariant(int threadType) const;
-    int getRTypeBase(int threadType) const;
-    int getDecimalVariant(int threadType) const;
-    int getDecimalBase(int threadType) const;
 
     enum class FaceKind
     {

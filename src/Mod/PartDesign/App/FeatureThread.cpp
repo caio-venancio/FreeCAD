@@ -58,7 +58,7 @@ Thread::Thread()
 {
     addSubType = FeatureAddSub::Additive;
 
-    threadManager.executeReadThreadDefinitions();
+    threadManager.readThreadDefinitions();
 
     ADD_PROPERTY_TYPE(
         ThreadType,
@@ -102,7 +102,8 @@ Thread::Thread()
         App::Prop_None,
         QT_TRANSLATE_NOOP("App::Property", "Pitch series")
     );
-    ThreadSeries.setEnums(threadManager.getThreadSeries(ThreadType.getValue()));
+    const auto* initialDef = threadManager.findThreadDefinition(ThreadType.getValue());
+    ThreadSeries.setEnums(initialDef ? initialDef->seriesNames : std::vector<std::string> {});
 
     ADD_PROPERTY_TYPE(
         ThreadSizePitch,
@@ -822,20 +823,22 @@ void Thread::onDocumentRestored()
 
     if (ThreadType.isValid()) {
         try {
-            const auto series = threadManager.getThreadSeries(ThreadType.getValue());
-            if (series != ThreadSeries.getEnumVector()) {
-                const long pitchIndex = ThreadSizePitch.getValue();
-                const std::string savedSeries = getThreadSeriesName();
-                ThreadSeries.setEnums(series);
-                if (!series.empty()) {
-                    const bool keep = std::find(series.begin(), series.end(), savedSeries)
-                        != series.end();
-                    ThreadSeries.setValue(keep ? savedSeries.c_str() : series.front().c_str());
-                }
-                updateThreadSizePitches();
-                if (pitchIndex >= 0
-                    && static_cast<size_t>(pitchIndex) < ThreadSizePitch.getEnumVector().size()) {
-                    ThreadSizePitch.setValue(pitchIndex);
+            if (const auto* def = threadManager.findThreadDefinition(ThreadType.getValue())) {
+                const auto& series = def->seriesNames;
+                if (series != ThreadSeries.getEnumVector()) {
+                    const long pitchIndex = ThreadSizePitch.getValue();
+                    const std::string savedSeries = getThreadSeriesName();
+                    ThreadSeries.setEnums(series);
+                    if (!series.empty()) {
+                        const bool keep = std::find(series.begin(), series.end(), savedSeries)
+                            != series.end();
+                        ThreadSeries.setValue(keep ? savedSeries.c_str() : series.front().c_str());
+                    }
+                    updateThreadSizePitches();
+                    if (pitchIndex >= 0
+                        && static_cast<size_t>(pitchIndex) < ThreadSizePitch.getEnumVector().size()) {
+                        ThreadSizePitch.setValue(pitchIndex);
+                    }
                 }
             }
         }
@@ -856,110 +859,9 @@ void Thread::onDocumentRestored()
     DressUp::onDocumentRestored();
 }
 
-bool Thread::isPitchSelectable() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadPitchSelectable(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return true;
-    }
-}
-
-bool Thread::allowsLeftHand() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadAllowsLeftHand(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return true;
-    }
-}
-
-bool Thread::allowsCustomPitch() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadAllowsCustomPitch(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return false;
-    }
-}
-
-bool Thread::allowsCustomSize() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadAllowsCustomSize(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return false;
-    }
-}
-
-bool Thread::allowsTruncation() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadAllowsTruncation(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return false;
-    }
-}
-
 bool Thread::isThreadTruncated() const
 {
-    return ThreadTruncated.getValue() && allowsTruncation();
-}
-
-bool Thread::isSeriesFirst() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadSeriesFirst(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return false;
-    }
-}
-
-std::vector<std::string> Thread::getThreadSeriesNames(int threadType) const
-{
-    try {
-        return threadManager.getThreadSeries(threadType);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-bool Thread::hasThreadClasses() const
-{
-    if (!ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None") {
-        return false;
-    }
-    try {
-        return threadManager.threadHasClasses(ThreadType.getValue(), IsInternal.getValue());
-    }
-    catch (const Base::Exception&) {
-        return false;
-    }
+    return ThreadTruncated.getValue() && !ThreadTruncated.isReadOnly();
 }
 
 Thread::FaceKind Thread::getLateralFaceKind() const
@@ -984,139 +886,17 @@ bool Thread::threadTypeMatchesFace(int threadType) const
     if (kind == FaceKind::None) {
         return true;
     }
-    try {
-        if (!IsInternal.getValue() && threadManager.threadIsInternalOnly(threadType)) {
-            return false;
-        }
-        if (IsInternal.getValue() && threadManager.threadIsExternalOnly(threadType)) {
-            return false;
-        }
-        const bool conicalThread = threadManager.threadIsConical(threadType);
-        return (kind == FaceKind::Cone) ? conicalThread : !conicalThread;
-    }
-    catch (const Base::Exception&) {
+    const auto* def = threadManager.findThreadDefinition(threadType);
+    if (!def) {
         return true;
     }
-}
-
-std::vector<int> Thread::getThreadTypeGroupMembers(int threadType) const
-{
-    try {
-        return threadManager.getThreadTypeGroupMembers(threadType);
+    if (!IsInternal.getValue() && def->isInternalOnly) {
+        return false;
     }
-    catch (const Base::Exception&) {
-        return {};
+    if (IsInternal.getValue() && def->isExternalOnly) {
+        return false;
     }
-}
-
-std::vector<int> Thread::getThreadSeriesGroupMembers(int threadType) const
-{
-    try {
-        return threadManager.getThreadSeriesGroupMembers(threadType);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-std::string Thread::getThreadStandardName(int threadType) const
-{
-    try {
-        return threadManager.getThreadStandardName(threadType);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-std::vector<double> Thread::getThreadDiameterValues(int threadType) const
-{
-    try {
-        return threadManager.getThreadDiameterValues(threadType);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-std::vector<std::string> Thread::getThreadDiameterLabels(int threadType) const
-{
-    try {
-        return threadManager.getThreadDiameterLabels(threadType);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-std::vector<std::string> Thread::getThreadSeriesForSize(int threadType, int sizeIndex) const
-{
-    try {
-        return threadManager.getThreadSeriesForSize(threadType, sizeIndex);
-    }
-    catch (const Base::Exception&) {
-        return {};
-    }
-}
-
-std::string Thread::getPitchUnit() const
-{
-    try {
-        return threadManager.getPitchUnit(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return "mm";
-    }
-}
-
-std::string Thread::getCustomSizeUnit() const
-{
-    try {
-        return threadManager.getCustomSizeUnit(ThreadType.getValue());
-    }
-    catch (const Base::Exception&) {
-        return "mm";
-    }
-}
-
-int Thread::getRTypeVariant(int threadType) const
-{
-    try {
-        return threadManager.getRTypeVariant(threadType);
-    }
-    catch (const Base::Exception&) {
-        return -1;
-    }
-}
-
-int Thread::getRTypeBase(int threadType) const
-{
-    try {
-        return threadManager.getRTypeBase(threadType);
-    }
-    catch (const Base::Exception&) {
-        return -1;
-    }
-}
-
-int Thread::getDecimalVariant(int threadType) const
-{
-    try {
-        return threadManager.getDecimalVariant(threadType);
-    }
-    catch (const Base::Exception&) {
-        return -1;
-    }
-}
-
-int Thread::getDecimalBase(int threadType) const
-{
-    try {
-        return threadManager.getDecimalBase(threadType);
-    }
-    catch (const Base::Exception&) {
-        return -1;
-    }
+    return (kind == FaceKind::Cone) ? def->isConical : !def->isConical;
 }
 
 void Thread::updateThreadClasses()
@@ -1131,7 +911,7 @@ void Thread::updateThreadClasses()
     if (classes != ThreadClass.getEnumVector()) {
         ThreadClass.setEnums(classes);
     }
-    ThreadClass.setReadOnly(isNone);
+    ThreadClass.setReadOnly(isNone || classes.size() <= 1);
 }
 
 void Thread::updateThreadTypeEnums()
@@ -1205,8 +985,8 @@ std::string Thread::getThreadSeriesName() const
 CustomThreadValues Thread::getCustomThreadValues() const
 {
     CustomThreadValues custom;
-    const bool customSize = UseCustomThreadSize.getValue() && allowsCustomSize();
-    if ((UseCustomThreadPitch.getValue() || customSize) && allowsCustomPitch()) {
+    const bool customSize = UseCustomThreadSize.getValue() && !CustomThreadSize.isReadOnly();
+    if ((UseCustomThreadPitch.getValue() || customSize) && !CustomThreadPitch.isReadOnly()) {
         custom.pitch = CustomThreadPitch.getValue();
     }
     if (customSize) {
@@ -1220,7 +1000,9 @@ void Thread::updateThreadSeries()
     std::vector<std::string> series;
     std::vector<std::string> seriesForSize;
     if (ThreadType.isValid()) {
-        series = threadManager.getThreadSeries(ThreadType.getValue());
+        if (const auto* def = threadManager.findThreadDefinition(ThreadType.getValue())) {
+            series = def->seriesNames;
+        }
         if (ThreadSize.isValid()) {
             seriesForSize
                 = threadManager.getThreadSeriesForSize(ThreadType.getValue(), ThreadSize.getValue());
@@ -1266,8 +1048,18 @@ void Thread::updateThreadSizePitches()
 
 void Thread::updateCustomPropertyStatus()
 {
-    const bool pitchAllowed = allowsCustomPitch();
-    const bool sizeAllowed = allowsCustomSize();
+    const bool hasType = ThreadType.isValid()
+        && std::string(ThreadType.getValueAsString()) != "None";
+    const ThreadDefinition* def = hasType
+        ? threadManager.findThreadDefinition(ThreadType.getValue())
+        : nullptr;
+    const ThreadDefinition* leader = hasType
+        ? threadManager.findSeriesGroupLeader(ThreadType.getValue())
+        : nullptr;
+    const bool pitchAllowed = leader && leader->customPitch;
+    const bool sizeAllowed = pitchAllowed && leader->customSize;
+    ThreadSizePitch.setReadOnly(!hasType || (def && !def->pitchSelectable));
+    ThreadDirection.setReadOnly(!hasType || (def && !def->allowsLeftHand));
     UseCustomThreadPitch.setReadOnly(!pitchAllowed);
     CustomThreadPitch.setReadOnly(!pitchAllowed);
     UseCustomThreadSize.setReadOnly(!sizeAllowed);
@@ -1276,12 +1068,23 @@ void Thread::updateCustomPropertyStatus()
 
 void Thread::updateTruncationStatus(bool applyDefault)
 {
-    const bool allowed = allowsTruncation();
+    const bool hasType = ThreadType.isValid()
+        && std::string(ThreadType.getValueAsString()) != "None";
+    const ThreadDefinition* def = hasType
+        ? threadManager.findThreadDefinition(ThreadType.getValue())
+        : nullptr;
+    const bool allowed = def && ThreadManager::supportsTruncation(*def);
     ThreadTruncated.setReadOnly(!allowed);
-    const std::string standard = allowed ? getThreadStandardName(ThreadType.getValue())
-                                         : std::string();
+    std::string standard;
+    if (allowed) {
+        try {
+            standard = threadManager.getThreadStandardName(ThreadType.getValue());
+        }
+        catch (const Base::Exception&) {
+        }
+    }
     if (applyDefault && allowed && standard != truncationStandard) {
-        const bool truncatedDefault = threadManager.getThreadTruncatedDefault(ThreadType.getValue());
+        const bool truncatedDefault = *def->truncatedDefault;
         if (truncatedDefault != ThreadTruncated.getValue()) {
             ThreadTruncated.setValue(truncatedDefault);
         }
@@ -1291,7 +1094,7 @@ void Thread::updateTruncationStatus(bool applyDefault)
 
 void Thread::roundCustomThreadSize()
 {
-    if (!UseCustomThreadSize.getValue() || !allowsCustomSize()) {
+    if (!UseCustomThreadSize.getValue() || CustomThreadSize.isReadOnly()) {
         return;
     }
     try {
@@ -1368,14 +1171,16 @@ try {
             ThreadSize.setEnums(std::vector<std::string> {});
             ThreadSeries.setEnums(std::vector<std::string> {});
             ThreadSizePitch.setEnums(std::vector<std::string> {});
-            ThreadClass.setEnums(ThreadUtils::ThreadClass_None_Enums);
+            updateThreadClasses();
+            updateCustomPropertyStatus();
+            updateTruncationStatus(false);
             ThreadDesignation.setValue("---");
             DressUp::onChanged(prop);
             return;
         }
 
         updateThreadClasses();
-        if (!allowsLeftHand() && ThreadDirection.isValid() && ThreadDirection.getValue() != 0) {
+        if (ThreadDirection.isReadOnly() && ThreadDirection.isValid() && ThreadDirection.getValue() != 0) {
             ThreadDirection.setValue(0L);
         }
         updateThreadDesignation();

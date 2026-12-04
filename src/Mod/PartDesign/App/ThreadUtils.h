@@ -66,7 +66,6 @@ public:
     App::DocumentObjectExecReturn* validateParameters(const App::PropertyLinkSub& lateralFace);
     bool isInternalFace(const App::PropertyLinkSub& faceProp, const TopoDS_Shape& solid);
     gp_Vec getThreadZAxis(const App::PropertyLinkSub& lateralFace) const;
-    gp_Pnt getThreadAxisOrigin(const App::PropertyLinkSub& lateralFace);
     gp_Vec computePerpendicular(const gp_Vec&) const;
     gp_Pnt getThreadStartPoint(
         const App::PropertyLinkSub& lateralFace,
@@ -74,7 +73,6 @@ public:
     );
 
     gp_Pnt getThreadStartPoint(const App::PropertyLinkSub& lateralFace, const gp_Dir& zDir) const;
-    gp_Dir getThreadAxisDir(const App::PropertyLinkSub& lateralFace);
     /// Major/minor diameters are measured at startPoint; length follows the face axis.
     Part::TopoShape reduceExternalThreadBase(
         Part::TopoShape base,
@@ -153,7 +151,6 @@ public:
     static const char* ThreadClass_None_Enums[];
 
     double getCylinderDiameter(const TopoDS_Face& face);
-    double getLateralFaceDiameter(const App::PropertyLinkSub& lateralFace);
     double getLateralFaceDiameter(
         const App::PropertyLinkSub& lateralFace,
         const App::PropertyLinkSub& startPlane

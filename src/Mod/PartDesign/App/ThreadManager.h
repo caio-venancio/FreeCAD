@@ -144,6 +144,12 @@ static constexpr size_t ThreadRunout_size_utils = 24;
 class PartDesignExport ThreadManager
 {
 public:
+    enum class ThreadRelationKind
+    {
+        RType,
+        Decimal
+    };
+
     static constexpr double threadDefinitionTolerance = 0.001;
     static bool isWhitworthThread(const std::string& threadType);
     static const ThreadDefinition::Profile* selectThreadProfile(
@@ -199,30 +205,16 @@ public:
         const std::string& series = {},
         const CustomThreadValues& custom = {}
     ) const;
-    std::vector<std::string> getThreadSeries(const int threadType) const;
     std::vector<std::string> getThreadSeriesForSize(
         const int threadType,
         const int threadDiameter
     ) const;
     std::vector<std::string> getThreadClasses(const int threadType, const bool isInternal) const;
-    bool threadPitchSelectable(const int threadType) const;
-    bool threadAllowsLeftHand(const int threadType) const;
-    bool threadAllowsCustomPitch(const int threadType) const;
-    bool threadAllowsCustomSize(const int threadType) const;
-    bool threadAllowsTruncation(const int threadType) const;
-    bool getThreadTruncatedDefault(const int threadType) const;
+    const ThreadDefinition* findThreadDefinition(int threadType) const;
+    const ThreadDefinition* findSeriesGroupLeader(int threadType) const;
+    static bool supportsTruncation(const ThreadDefinition& definition);
     std::string getThreadStandardName(const int threadType) const;
-    std::string getPitchUnit(const int threadType) const;
-    std::string getCustomSizeUnit(const int threadType) const;
-    bool threadHasClasses(const int threadType, const bool isInternal) const;
-    bool threadIsConical(const int threadType) const;
-    bool threadIsInternalOnly(const int threadType) const;
-    bool threadIsExternalOnly(const int threadType) const;
-    int getRTypeVariant(const int threadType) const;
-    int getRTypeBase(const int threadType) const;
-    int getDecimalVariant(const int threadType) const;
-    int getDecimalBase(const int threadType) const;
-    bool threadSeriesFirst(const int threadType) const;
+    int findRelatedThreadType(int threadType, ThreadRelationKind kind, bool findBase) const;
     double roundCustomThreadSize(const int threadType, const double size) const;
     std::vector<int> getThreadTypeGroupMembers(const int threadType) const;
     std::vector<int> getThreadSeriesGroupMembers(const int threadType) const;
@@ -243,10 +235,7 @@ public:
 
     static const double ThreadRunout[ThreadRunout_size_utils][2];
 
-    void executeReadThreadDefinitions()
-    {
-        library.readThreadDefinitions();
-    }
+    void readThreadDefinitions();
 
     static std::optional<ThreadDefinition> findMetadata(App::Document* doc);
     static void findSpreadsheets(App::Document* doc, ThreadDefinition& definition);
@@ -259,10 +248,6 @@ public:
     std::vector<std::string> getThreadTypeEnums() const;
     std::vector<std::string> getThreadTypeNameEnums() const;
 
-    const std::vector<ThreadDefinition>& getThreadDefinitions() const
-    {
-        return library.getDefinitions();
-    }
     int findNearestThreadSize(const int threadType, const double size);
     struct ThreadSizeSelection
     {
@@ -321,7 +306,6 @@ private:
         const ResolvedThreadSelection& selection,
         bool preferExternalProfile
     ) const;
-    const ThreadDefinition& getSeriesGroupLeader(const int threadType) const;
     std::string buildThreadDesignation(
         const int threadType,
         const int threadDiameter,
@@ -333,28 +317,12 @@ private:
     );
 
     // TODO: ThreadLibrary should be static member or singleton to improve performance
-    class ThreadLibrary
-    {
-    public:
-        ThreadLibrary();
-        void readThreadDefinitions();
-
-        const std::vector<ThreadDefinition>& getDefinitions() const
-        {
-            return definitions;
-        }
-
-
-    private:
-        std::vector<ThreadDefinition> definitions;
-        std::optional<ThreadDefinition> readThreadDefinition(const Base::FileInfo& file);
-        std::optional<ThreadDefinition> readThreadDocument(
-            App::Document* doc,
-            const std::string& source
-        ) const;
-    };
-
-    ThreadLibrary library;
+    std::vector<ThreadDefinition> definitions;
+    std::optional<ThreadDefinition> readThreadDefinition(const Base::FileInfo& file);
+    std::optional<ThreadDefinition> readThreadDocument(
+        App::Document* doc,
+        const std::string& source
+    ) const;
 };
 
 }  // namespace PartDesign
