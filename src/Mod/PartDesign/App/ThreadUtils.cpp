@@ -106,8 +106,7 @@ std::optional<Part::TopoShape> ThreadUtils::prepareThreadProfile(
     bool isInternalThread,
     bool truncated,
     double majorRadius,
-    const gp_Vec& xDir,
-    const gp_Vec& zDir
+    const gp_Ax2& frame
 ) const
 {
     const ThreadDefinition& definition = *selection.definition;
@@ -124,19 +123,9 @@ std::optional<Part::TopoShape> ThreadUtils::prepareThreadProfile(
             QT_TRANSLATE_NOOP("Exception", "Thread pitch must be greater than zero")
         );
     }
-    if (xDir.Magnitude() <= Precision::Confusion() || zDir.Magnitude() <= Precision::Confusion()) {
-        throw Base::ValueError(
-            QT_TRANSLATE_NOOP("Exception", "Thread profile directions must be non-zero")
-        );
-    }
 
-    const gp_Dir radialDirection(xDir);
-    const gp_Dir axialDirection(zDir);
-    if (std::abs(radialDirection.Dot(axialDirection)) > Precision::Angular()) {
-        throw Base::ValueError(
-            QT_TRANSLATE_NOOP("Exception", "Thread profile directions must be perpendicular")
-        );
-    }
+    const gp_Dir radialDirection(frame.XDirection());
+    const gp_Dir axialDirection(frame.Direction());
     const gp_Dir normalDirection(radialDirection.Crossed(axialDirection));
 
     const double pitch = selection.pitch;
@@ -534,25 +523,22 @@ static void validateThreadRadii(double firstRadius, double lastRadius)
 }
 
 ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
-    int threadType,
-    int sizeIndex,
-    int pitchIndex,
+    const ThreadManager::ResolvedThreadSelection& selection,
     bool isInternalThread,
+    bool truncated,
     double supportDiameter,
     double usefulThreadLength,
     double profileTaperSlope,
-    bool useCustomThreadClearance,
-    double customThreadClearance,
-    App::PropertyEnumeration& threadClass,
+    double clearance,
     bool referenceAtStart,
-    double supportTaperSlope,
-    const std::string& series,
-    const CustomThreadValues& custom,
-    bool truncated
+    double supportTaperSlope
 ) const
 {
-    const ThreadManager::ResolvedThreadSelection selection
-        = manager->resolveThreadSelection(threadType, sizeIndex, pitchIndex, series, custom);
+    if (!selection.definition) {
+        throw Base::ValueError(
+            QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
+        );
+    }
     const ThreadDefinition& definition = *selection.definition;
 
     const ThreadDefinition::Profile* selectedProfile
@@ -601,9 +587,6 @@ ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
             .makeElementTransform(physicalProfile, normalization, nullptr, Part::CopyType::copy);
     }
 
-    const double clearance = useCustomThreadClearance
-        ? customThreadClearance / 2.0
-        : manager->getThreadClassClearance(selection.pitch, threadClass) / 2.0;
     const double correctedMajorRadius = selection.majorDiameter / 2.0
         + (isInternalThread ? clearance : -clearance);
     const double supportRadius = supportDiameter / 2.0;
@@ -629,41 +612,27 @@ ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
 
 
 TopoDS_Shape ThreadUtils::makeThread(
-    const gp_Vec& xDir,
-    const gp_Vec& zDir,
+    const gp_Ax2& frame,
     double length,
-    const int threadType,  // TODO: change to ThreadTypeIndex
-    const int threadSize,  // TODO: change to ThreadDiameterIndex
-    const int threadPitch,
-    const int leftHanded,
-    App::PropertyEnumeration& threadClass,
-    const bool isInternalThread,
-    const double taperSlope,
-    const bool useCustomThreadClearance,
-    const double customThreadClearance,
-    const double farEndTrim,
-    const double usefulThreadLength,
-    const std::string& series,
-    const CustomThreadValues& custom,
-    const bool truncated
+    const ThreadManager::ResolvedThreadSelection& selection,
+    int leftHanded,
+    bool isInternalThread,
+    bool truncated,
+    double taperSlope,
+    double clearance,
+    double farEndTrim,
+    double usefulThreadLength
 )
 {
-    if (threadType < 0) {
-        throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread type out of range"));
+    if (!selection.definition) {
+        throw Base::ValueError(
+            QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
+        );
     }
-
 
     // https://en.wikipedia.org/wiki/File:ISO_and_UTS_Thread_Dimensions.svg
-    const std::vector<std::string> currentThreads = manager->getThreadTypeEnums();
-    if (static_cast<size_t>(threadType) >= currentThreads.size()) {
-        throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread type out of range"));
-    }
-
-    const ThreadManager::ResolvedThreadSelection selection
-        = manager->resolveThreadSelection(threadType, threadSize, threadPitch, series, custom);
-
-    const std::string& currentThread = currentThreads[threadType];
-    const int currentThreadTypeIndex = ThreadManager::threadTypeFromId(currentThread);
+    const ThreadDefinition& definition = *selection.definition;
+    const std::string& threadTypeStr = definition.id;
     double majorRadius = selection.majorDiameter / 2.0;
     const double pitch = selection.pitch;
     if (pitch <= Precision::Confusion()) {
@@ -672,21 +641,10 @@ TopoDS_Shape ThreadUtils::makeThread(
         );
     }
 
-    double clearance;
-    if (useCustomThreadClearance) {
-        clearance = customThreadClearance / 2;
-    }
-    else {
-        clearance = manager->getThreadClassClearance(pitch, threadClass) / 2;
-    }
-
-    double correctedMajorRadius;
-    if (isInternalThread) {
-        correctedMajorRadius = majorRadius + clearance;
-    }
-    else {
-        correctedMajorRadius = majorRadius - clearance;
-    }
+    const gp_Vec xDir(frame.XDirection());
+    const gp_Vec zDir(frame.Direction());
+    double correctedMajorRadius = isInternalThread ? (majorRadius + clearance)
+                                                   : (majorRadius - clearance);
 
     if (!std::isfinite(farEndTrim) || farEndTrim < 0.0) {
         throw Base::ValueError(
@@ -711,16 +669,13 @@ TopoDS_Shape ThreadUtils::makeThread(
     validateThreadRadii(majorRadius, majorRadius + length * taperSlope);
     validateThreadRadii(correctedMajorRadius, correctedMajorRadius + length * taperSlope);
 
-    const std::string threadTypeStr = ThreadManager::ThreadTypeEnums[currentThreadTypeIndex];
-
     Part::TopoShape threadProfile;
     const auto preparedProfile = prepareThreadProfile(
         selection,
         isInternalThread,
         truncated,
         correctedMajorRadius,
-        xDir,
-        zDir
+        frame
     );
     if (preparedProfile) {
         threadProfile = *preparedProfile;
@@ -1628,32 +1583,9 @@ double ThreadUtils::getUpToFirstLength(
     const App::PropertyLinkSub& lateralFace,
     const App::PropertyLinkSub& startFace,
     Part::TopoShape base,
-    const int threadType,
-    const int threadSize,
-    const int threadPitch,
-    const bool isInternalThread,
-    const bool useCustomThreadClearance,
-    const double customThreadClearance,
-    App::PropertyEnumeration& threadClass,
-    const std::string& series,
-    const CustomThreadValues& custom
+    const double correctedMajorRadius
 )
 {
-    const ThreadManager::ResolvedThreadSelection selection
-        = manager->resolveThreadSelection(threadType, threadSize, threadPitch, series, custom);
-    const double majorRadius = selection.majorDiameter / 2.0;
-
-    double clearance;
-    if (useCustomThreadClearance) {
-        clearance = customThreadClearance / 2.0;
-    }
-    else {
-        clearance = manager->getThreadClassClearance(selection.pitch, threadClass) / 2.0;
-    }
-
-    const double correctedMajorRadius = isInternalThread ? (majorRadius + clearance)
-                                                         : (majorRadius - clearance);
-
     gp_Vec zDirVec = getThreadZAxis(lateralFace);
     zDirVec.Normalize();
     const gp_Dir zDir(zDirVec);

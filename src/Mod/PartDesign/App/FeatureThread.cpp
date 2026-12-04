@@ -311,19 +311,24 @@ Thread::ThreadExtent Thread::resolveThreadExtent(const Part::TopoShape& base)
         length = std::min(Depth.getValue(), availableLength);
     }
     else if (method == "UpToFirst") {
+        const ThreadManager::ResolvedThreadSelection selection
+            = threadManager.resolveThreadSelection(
+                ThreadType.getValue(),
+                ThreadSize.getValue(),
+                ThreadSizePitch.getValue(),
+                getThreadSeriesName(),
+                getCustomThreadValues()
+            );
+        const double majorRadius = selection.majorDiameter / 2.0;
+        const double clearance = computeRadialClearance(selection.pitch);
+        const double correctedMajorRadius = IsInternal.getValue()
+            ? (majorRadius + clearance)
+            : (majorRadius - clearance);
         length = threadUtils.getUpToFirstLength(
             LateralFace,
             StartPlane,
             base,
-            ThreadType.getValue(),
-            ThreadSize.getValue(),
-            ThreadSizePitch.getValue(),
-            IsInternal.getValue(),
-            UseCustomThreadClearance.getValue(),
-            CustomThreadClearance.getValue(),
-            ThreadClass,
-            getThreadSeriesName(),
-            getCustomThreadValues()
+            correctedMajorRadius
         );
     }
     else if (method == "ThroughAll") {
@@ -400,13 +405,17 @@ try {
     double definedDiameter = 0.0;
     if (custom.size) {
         nearestSize = ThreadSize.getValue();
+        const ThreadManager::ResolvedThreadSelection selection
+            = threadManager.resolveThreadSelection(
+                ThreadType.getValue(),
+                ThreadSize.getValue(),
+                ThreadSizePitch.getValue(),
+                series,
+                custom
+            );
         definedDiameter = threadManager.getSupportDiameter(
-            ThreadType.getValue(),
-            ThreadSize.getValue(),
-            ThreadSizePitch.getValue(),
+            selection,
             IsInternal.getValue(),
-            series,
-            custom,
             truncated
         );
     }
@@ -469,13 +478,17 @@ try {
         std::string msg = "Thread error: Selected " + threadKind
             + " thread does not match the support diameter " + formatMillimeters(diameter) + " mm.";
         try {
+            const ThreadManager::ResolvedThreadSelection selection
+                = threadManager.resolveThreadSelection(
+                    ThreadType.getValue(),
+                    ThreadSize.getValue(),
+                    ThreadSizePitch.getValue(),
+                    series,
+                    custom
+                );
             const double supportDiameter = threadManager.getSupportDiameter(
-                ThreadType.getValue(),
-                ThreadSize.getValue(),
-                ThreadSizePitch.getValue(),
+                selection,
                 IsInternal.getValue(),
-                series,
-                custom,
                 truncated
             );
             msg += " Try " + formatMillimeters(supportDiameter) + " mm.";
@@ -545,22 +558,25 @@ try {
                 );
                 supportDiameter = *externalMinorDiameter;
             }
+            const ThreadManager::ResolvedThreadSelection selection
+                = threadManager.resolveThreadSelection(
+                    ThreadType.getValue(),
+                    ThreadSize.getValue(),
+                    ThreadSizePitch.getValue(),
+                    series,
+                    custom
+                );
+            const double radialClearance = computeRadialClearance(selection.pitch);
             const ThreadUtils::ThreadEndTrims endTrims = threadUtils.getThreadEndTrims(
-                ThreadType.getValue(),
-                ThreadSize.getValue(),
-                ThreadSizePitch.getValue(),
+                selection,
                 IsInternal.getValue(),
+                truncated,
                 supportDiameter,
                 usefulThreadLength,
                 -faceSlope,
-                UseCustomThreadClearance.getValue(),
-                CustomThreadClearance.getValue(),
-                ThreadClass,
+                radialClearance,
                 true,
-                faceSlope,
-                series,
-                custom,
-                truncated
+                faceSlope
             );
             const std::string depthType(DepthType.getValueAsString());
             const bool limitInternalToolToFace = IsInternal.getValue()
@@ -601,24 +617,18 @@ try {
             }
 
 
+            const gp_Ax2 threadFrame(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(zDir), gp_Dir(xDir));
             TopoDS_Shape thread = threadUtils.makeThread(
-                xDir,
-                zDir,
+                threadFrame,
                 generatedThreadLength,
-                ThreadType.getValue(),
-                ThreadSize.getValue(),
-                ThreadSizePitch.getValue(),
+                selection,
                 ThreadDirection.getValue(),
-                ThreadClass,
                 IsInternal.getValue(),
+                truncated,
                 -faceSlope,
-                UseCustomThreadClearance.getValue(),
-                CustomThreadClearance.getValue(),
+                radialClearance,
                 endTrims.farEnd,
-                usefulThreadLength,
-                series,
-                custom,
-                truncated
+                usefulThreadLength
             );
 
             gp_Vec zDirUnit = zDir;
@@ -960,16 +970,24 @@ void Thread::updateThreadDesignation()
     if (ThreadType.isValid() && ThreadSize.isValid() && ThreadSizePitch.isValid()) {
         const std::string threadClass = ThreadClass.isValid() ? ThreadClass.getValueAsString()
                                                               : "";
-        designation = threadManager.getThreadDesignations(
-            ThreadType.getValue(),
-            ThreadSize.getValue(),
-            ThreadSizePitch.getValue(),
-            ThreadDirection.getValue() == 1,
-            threadClass,
-            getThreadSeriesName(),
-            getCustomThreadValues(),
-            isThreadTruncated()
-        );
+        try {
+            const ThreadManager::ResolvedThreadSelection selection
+                = threadManager.resolveThreadSelection(
+                    ThreadType.getValue(),
+                    ThreadSize.getValue(),
+                    ThreadSizePitch.getValue(),
+                    getThreadSeriesName(),
+                    getCustomThreadValues()
+                );
+            designation = threadManager.getThreadDesignations(
+                selection,
+                ThreadDirection.getValue() == 1,
+                threadClass,
+                isThreadTruncated()
+            );
+        }
+        catch (const Base::Exception&) {
+        }
     }
 
     if (designation != ThreadDesignation.getValue()) {
@@ -980,6 +998,14 @@ void Thread::updateThreadDesignation()
 std::string Thread::getThreadSeriesName() const
 {
     return ThreadSeries.isValid() ? std::string(ThreadSeries.getValueAsString()) : std::string();
+}
+
+double Thread::computeRadialClearance(const double pitch) const
+{
+    if (UseCustomThreadClearance.getValue()) {
+        return CustomThreadClearance.getValue() / 2.0;
+    }
+    return threadManager.getThreadClassClearance(pitch, ThreadClass) / 2.0;
 }
 
 CustomThreadValues Thread::getCustomThreadValues() const

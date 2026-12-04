@@ -428,20 +428,20 @@ TEST_F(ThreadTest, ThreadProfileLoaderCopiesValidNormalizedProfile)
     PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
-    ASSERT_EQ(definition.profileStatus, Status::Valid) << definition.profileDiagnostic;
-    ASSERT_TRUE(definition.profile.has_value());
-    EXPECT_EQ(definition.externalProfileStatus, Status::Missing);
-    EXPECT_TRUE(definition.externalProfileDiagnostic.find("was not found") != std::string::npos);
-    EXPECT_NEAR(definition.profile->minX, -0.75, 1e-9);
-    EXPECT_NEAR(definition.profile->maxX, 0.0, 1e-9);
-    EXPECT_NEAR(definition.profile->minY, 0.001, 1e-9);
-    EXPECT_NEAR(definition.profile->maxY, 0.999, 1e-9);
-    EXPECT_TRUE(definition.profile->wire.isClosed());
+    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.diagnostic;
+    ASSERT_FALSE(definition.profile.wire.isNull());
+    EXPECT_EQ(definition.externalProfile.status, Status::Missing);
+    EXPECT_TRUE(definition.externalProfile.diagnostic.find("was not found") != std::string::npos);
+    EXPECT_NEAR(definition.profile.minX, -0.75, 1e-9);
+    EXPECT_NEAR(definition.profile.maxX, 0.0, 1e-9);
+    EXPECT_NEAR(definition.profile.minY, 0.001, 1e-9);
+    EXPECT_NEAR(definition.profile.maxY, 0.999, 1e-9);
+    EXPECT_TRUE(definition.profile.wire.isClosed());
 
     getDocument()->removeObject("ThreadProfile");
     getDocument()->recompute();
-    EXPECT_FALSE(definition.profile->wire.isNull());
-    EXPECT_TRUE(definition.profile->wire.isValid());
+    EXPECT_FALSE(definition.profile.wire.isNull());
+    EXPECT_TRUE(definition.profile.wire.isValid());
 }
 
 TEST_F(ThreadTest, ThreadProfileLoaderReadsOptionalExternalProfile)
@@ -463,12 +463,11 @@ TEST_F(ThreadTest, ThreadProfileLoaderReadsOptionalExternalProfile)
     PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
-    ASSERT_EQ(definition.profileStatus, Status::Valid) << definition.profileDiagnostic;
-    ASSERT_EQ(definition.externalProfileStatus, Status::Valid)
-        << definition.externalProfileDiagnostic;
-    ASSERT_TRUE(definition.externalProfile.has_value());
-    EXPECT_NEAR(definition.externalProfile->minX, -0.8, 1e-9);
-    EXPECT_EQ(definition.sketches.size(), 2);
+    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.diagnostic;
+    ASSERT_EQ(definition.externalProfile.status, Status::Valid)
+        << definition.externalProfile.diagnostic;
+    ASSERT_FALSE(definition.externalProfile.wire.isNull());
+    EXPECT_NEAR(definition.externalProfile.minX, -0.8, 1e-9);
 }
 
 TEST_F(ThreadTest, ThreadProfileLoaderRejectsOpenProfile)
@@ -488,9 +487,9 @@ TEST_F(ThreadTest, ThreadProfileLoaderRejectsOpenProfile)
     PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
-    EXPECT_EQ(definition.profileStatus, Status::Invalid);
-    EXPECT_FALSE(definition.profile.has_value());
-    EXPECT_TRUE(definition.profileDiagnostic.find("closed wire") != std::string::npos);
+    EXPECT_EQ(definition.profile.status, Status::Invalid);
+    EXPECT_TRUE(definition.profile.wire.isNull());
+    EXPECT_TRUE(definition.profile.diagnostic.find("closed wire") != std::string::npos);
 }
 
 TEST_F(ThreadTest, ThreadEndTrimsFollowMetricProfileSupportIntersection)

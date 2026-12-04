@@ -26,6 +26,7 @@
 
 
 #include <BRepAdaptor_Curve.hxx>
+#include <gp_Ax2.hxx>
 #include <TopoDS_Wire.hxx>
 
 #include <Mod/Part/App/TopoShape.h>
@@ -45,23 +46,16 @@ public:
     {}
 
     TopoDS_Shape makeThread(
-        const gp_Vec& xDir,
-        const gp_Vec& zDir,
+        const gp_Ax2& frame,
         double length,
-        const int threadType,
-        const int threadSize,
-        const int threadPitch,
-        const int leftHanded,
-        App::PropertyEnumeration& threadClass,
-        const bool isInternalThread,
-        const double taperSlope,
-        const bool useCustomThreadClearance,
-        const double customThreadClearance,
-        const double farEndTrim,
-        const double usefulThreadLength = 0.0,
-        const std::string& series = {},
-        const CustomThreadValues& custom = {},
-        const bool truncated = false
+        const ThreadManager::ResolvedThreadSelection& selection,
+        int leftHanded,
+        bool isInternalThread,
+        bool truncated,
+        double taperSlope,
+        double clearance,
+        double farEndTrim,
+        double usefulThreadLength = 0.0
     );
     App::DocumentObjectExecReturn* validateParameters(const App::PropertyLinkSub& lateralFace);
     bool isInternalFace(const App::PropertyLinkSub& faceProp, const TopoDS_Shape& solid);
@@ -101,21 +95,15 @@ public:
         const NormalizedThreadSupport& farSupport
     );
     ThreadEndTrims getThreadEndTrims(
-        int threadType,
-        int sizeIndex,
-        int pitchIndex,
+        const ThreadManager::ResolvedThreadSelection& selection,
         bool isInternalThread,
+        bool truncated,
         double supportDiameter,
         double usefulThreadLength,
         double profileTaperSlope,
-        bool useCustomThreadClearance,
-        double customThreadClearance,
-        App::PropertyEnumeration& threadClass,
+        double clearance,
         bool referenceAtStart = false,
-        double supportTaperSlope = 0.0,
-        const std::string& series = {},
-        const CustomThreadValues& custom = {},
-        bool truncated = false
+        double supportTaperSlope = 0.0
     ) const;
     double getThroughAllLength(TopoShape base) const;
     double getUpToGeometryLength(
@@ -127,15 +115,7 @@ public:
         const App::PropertyLinkSub& lateralFace,
         const App::PropertyLinkSub& startFace,
         Part::TopoShape base,
-        const int threadType,
-        const int threadSize,
-        const int threadPitch,
-        const bool isInternalThread,
-        const bool useCustomThreadClearance,
-        const double customThreadClearance,
-        App::PropertyEnumeration& threadClass,
-        const std::string& series = {},
-        const CustomThreadValues& custom = {}
+        double correctedMajorRadius
     );
     gp_Pnt getThreadEndPoint(
         const App::PropertyLinkSub& lateralFace,
@@ -162,8 +142,7 @@ private:
         bool isInternalThread,
         bool truncated,
         double majorRadius,
-        const gp_Vec& xDir,
-        const gp_Vec& zDir
+        const gp_Ax2& frame
     ) const;
     Part::TopoShape makeLegacyThreadProfile(
         const std::string& threadType,

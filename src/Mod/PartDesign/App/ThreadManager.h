@@ -34,7 +34,6 @@ namespace PartDesign
 {
 
 static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
-static constexpr size_t ThreadRunout_size_utils = 24;
 
     struct CustomThreadValues
     {
@@ -42,8 +41,9 @@ static constexpr size_t ThreadRunout_size_utils = 24;
         std::optional<double> size;
     };
 
-    struct ThreadDefinition
+    class ThreadDefinition
     {
+    public:
         enum class ProfileStatus
         {
             Missing,
@@ -54,27 +54,24 @@ static constexpr size_t ThreadRunout_size_utils = 24;
         struct Profile
         {
             Part::TopoShape wire;
-            double minX;
-            double maxX;
-            double minY;
-            double maxY;
+            double minX {0.0};
+            double maxX {0.0};
+            double minY {0.0};
+            double maxY {0.0};
+            ProfileStatus status {ProfileStatus::Missing};
+            std::string diagnostic;
         };
 
         std::string id;
         std::string name;
-        std::string description;
-        std::string threadType;
-        bool isConical;
-        bool isInternalOnly;
-        bool isExternalOnly;
-        bool pitchSelectable;
-        bool allowsLeftHand;
+        bool isConical {false};
+        bool isInternalOnly {false};
+        bool isExternalOnly {false};
+        bool pitchSelectable {true};
+        bool allowsLeftHand {true};
         std::string rTypeOf;
         std::string decimalOf;
         bool seriesFirst {false};
-        std::filesystem::path file;
-        std::vector<std::string> sketches;
-        std::vector<std::string> spreadsheets;
         std::vector<std::string> sizes;
         std::vector<std::string> minorDiameters;
         std::vector<std::string> pitches;
@@ -90,55 +87,10 @@ static constexpr size_t ThreadRunout_size_utils = 24;
         bool customSize {false};
         std::string customSizeUnit {"mm"};
         std::string customSeriesDesignation;
-        std::optional<Profile> profile;
-        std::optional<Profile> externalProfile;
-        ProfileStatus profileStatus;
-        ProfileStatus externalProfileStatus;
-        std::string profileDiagnostic;
-        std::string externalProfileDiagnostic;
+        Profile profile;
+        Profile externalProfile;
         std::optional<bool> truncatedDefault;
-        std::optional<Profile> truncatedProfile;
-        ProfileStatus truncatedProfileStatus {ProfileStatus::Missing};
-        std::string truncatedProfileDiagnostic;
-
-        ThreadDefinition()
-            : isConical(false)
-            , isInternalOnly(false)
-            , isExternalOnly(false)
-            , pitchSelectable(true)
-            , allowsLeftHand(true)
-            , profileStatus(ProfileStatus::Missing)
-            , externalProfileStatus(ProfileStatus::Missing)
-        {}
-
-        ThreadDefinition(const std::string& n, const std::string& desc)
-            : name(n)
-            , description(desc)
-            , isConical(false)
-            , isInternalOnly(false)
-            , isExternalOnly(false)
-            , pitchSelectable(true)
-            , allowsLeftHand(true)
-            , profileStatus(ProfileStatus::Missing)
-            , externalProfileStatus(ProfileStatus::Missing)
-        {}
-
-        ThreadDefinition(
-            const std::string& n,
-            const std::string& desc,
-            const std::string& type
-        )
-            : name(n)
-            , description(desc)
-            , threadType(type)
-            , isConical(false)
-            , isInternalOnly(false)
-            , isExternalOnly(false)
-            , pitchSelectable(true)
-            , allowsLeftHand(true)
-            , profileStatus(ProfileStatus::Missing)
-            , externalProfileStatus(ProfileStatus::Missing)
-        {}
+        Profile truncatedProfile;
     };
 
 class PartDesignExport ThreadManager
@@ -159,15 +111,6 @@ public:
     );
     static int threadTypeFromId(const std::string& id);
 
-    using ThreadDescription = struct
-    {
-        const char* designation;
-        double diameter;
-        double pitch;
-        double TapDrill;
-    };
-    static const std::vector<ThreadManager::ThreadDescription> threadDescription[];
-
     std::vector<double> getThreadDiameterValues(const int threadType) const;
     std::vector<std::string> getThreadDiameterLabels(const int threadType) const;
     std::vector<std::string> getThreadMinorDiameters(const int threadType);
@@ -178,13 +121,18 @@ public:
         const std::string& series = {},
         const CustomThreadValues& custom = {}
     ) const;
+    struct ResolvedThreadSelection
+    {
+        const ThreadDefinition* definition;
+        std::optional<size_t> row;
+        double majorDiameter;
+        double pitch;
+        bool customPitch {false};
+    };
+
     double getSupportDiameter(
-        const int threadType,
-        const int size,
-        const int pitch,
+        const ResolvedThreadSelection& selection,
         const bool isInternalThread,
-        const std::string& series = {},
-        const CustomThreadValues& custom = {},
         const bool truncated = false
     ) const;
     double getMajorDiameterForMinor(
@@ -219,21 +167,15 @@ public:
     std::vector<int> getThreadTypeGroupMembers(const int threadType) const;
     std::vector<int> getThreadSeriesGroupMembers(const int threadType) const;
     std::string getThreadDesignations(
-        const int threadType,
-        const int threadDiameter,
-        const int threadPitch,
+        const ResolvedThreadSelection& selection,
         const bool isLeftHanded,
         const std::string& threadClass,
-        const std::string& series = {},
-        const CustomThreadValues& custom = {},
         const bool truncated = false
     );
 
     static const char* ThreadTypeEnums[];
     static const char* ThreadTypeNameEnums[];
     static const double ThreadClass_ISOmetric_data[ThreadClass_ISOmetric_data_size_utils][2];
-
-    static const double ThreadRunout[ThreadRunout_size_utils][2];
 
     void readThreadDefinitions();
 
@@ -262,15 +204,6 @@ public:
         const std::optional<double>& customPitch = std::nullopt,
         const bool truncated = false
     ) const;
-
-    struct ResolvedThreadSelection
-    {
-        const ThreadDefinition* definition;
-        std::optional<size_t> row;
-        double majorDiameter;
-        double pitch;
-        bool customPitch {false};
-    };
 
     ResolvedThreadSelection resolveThreadSelection(
         int threadType,
@@ -307,13 +240,9 @@ private:
         bool preferExternalProfile
     ) const;
     std::string buildThreadDesignation(
-        const int threadType,
-        const int threadDiameter,
-        const int threadPitch,
+        const ResolvedThreadSelection& selection,
         const bool isLeftHanded,
-        const std::string& threadClass,
-        const std::string& series,
-        const CustomThreadValues& custom
+        const std::string& threadClass
     );
 
     // TODO: ThreadLibrary should be static member or singleton to improve performance
