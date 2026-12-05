@@ -124,33 +124,29 @@ const ThreadDefinition& checkedThreadDefinition(
     return definitions[threadType];
 }
 
-bool isTruncationOffered(const ThreadDefinition& definition)
-{
-    return definition.truncatedDefault.has_value()
-        && definition.truncatedProfile.status == ThreadDefinition::ProfileStatus::Valid
-        && !definition.truncatedProfile.wire.isNull();
-}
-
 bool designatesTruncation(const std::string& threadType)
 {
     return ThreadManager::isWhitworthThread(threadType) && threadType != "BSP";
 }
 
-double truncationDiameterOffset(const ThreadDefinition& definition, double pitch)
+std::string toLower(std::string text)
 {
-    return isTruncationOffered(definition) ? -2.0 * definition.truncatedProfile.maxX * pitch : 0.0;
+    for (char& ch : text) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return text;
 }
 
-bool rowMatchesSeries(
-    const ThreadDefinition& definition,
-    size_t row,
-    const std::string& series
-)
+std::string formatNumber(double value)
 {
-    if (series.empty()) {
-        return true;
-    }
-    return row < definition.series.size() && definition.series[row] == series;
+    std::ostringstream oss;
+    oss << std::noshowpoint << value;
+    return oss.str();
+}
+
+bool isPositiveFinite(const std::optional<double>& value)
+{
+    return value && std::isfinite(*value) && *value > 0.0;
 }
 
 std::string formatTrimmedDecimal(double value, int maxDecimals)
@@ -165,6 +161,27 @@ std::string formatTrimmedDecimal(double value, int maxDecimals)
         }
     }
     return text;
+}
+
+std::string formatThreadsPerInch(double pitch, bool isCustom)
+{
+    const double tpi = 25.4 / pitch;
+    if (isCustom) {
+        return formatTrimmedDecimal(tpi, 3);
+    }
+    for (const double step : {1.0, 0.5, 0.25, 0.125}) {
+        const double candidate = std::round(tpi / step) * step;
+        if (candidate <= 0.0 || std::abs(tpi - candidate) / candidate > 0.002) {
+            continue;
+        }
+        const long wholeHalves = std::lround(candidate * 2.0);
+        if (std::abs(candidate * 2.0 - static_cast<double>(wholeHalves)) > 1e-9) {
+            return formatTrimmedDecimal(candidate, 3);
+        }
+        const std::string whole = std::to_string(wholeHalves / 2);
+        return wholeHalves % 2 == 0 ? whole : whole + " 1/2";
+    }
+    return formatTrimmedDecimal(tpi, 3);
 }
 
 std::string formatMixedFraction(double inches)
@@ -212,7 +229,85 @@ double parseThreadValue(const std::string& value)
         QT_TRANSLATE_NOOP("Exception", "Thread error: Invalid numeric value in thread definition")
     );
 }
+
+void readVarSetString(App::VarSet* varset, const char* name, std::string& target)
+{
+    auto* prop = varset->getPropertyByName(name);
+    if (!prop) {
+        return;
+    }
+    if (auto* stringProp = dynamic_cast<App::PropertyString*>(prop)) {
+        target = stringProp->getValue();
+    }
+    else {
+        Base::Console().log("Property '%s' found in VarSet but is not string. Ignoring it.\n", name);
+    }
+}
+
+void readVarSetBool(App::VarSet* varset, const char* name, bool& target)
+{
+    auto* prop = varset->getPropertyByName(name);
+    if (!prop) {
+        return;
+    }
+    if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
+        target = boolProp->getValue();
+    }
+    else {
+        Base::Console().log("Property '%s' found in VarSet but is not bool. Ignoring it.\n", name);
+    }
+}
+
+void readVarSetUnit(
+    App::VarSet* varset,
+    const std::string& definitionId,
+    const char* name,
+    std::string& target,
+    const std::vector<std::string>& allowed
+)
+{
+    std::string unit = target;
+    readVarSetString(varset, name, unit);
+    if (std::find(allowed.begin(), allowed.end(), unit) == allowed.end()) {
+        Base::Console().warning(
+            "Thread definition '%s': property '%s' has unsupported value '%s'. Using '%s'.\n",
+            definitionId.c_str(),
+            name,
+            unit.c_str(),
+            target.c_str()
+        );
+        return;
+    }
+    target = unit;
+}
+
+std::string sanitizeSpreadsheetText(std::string text, bool lower)
+{
+    text.erase(std::remove(text.begin(), text.end(), '\''), text.end());
+    text.erase(std::remove(text.begin(), text.end(), '\"'), text.end());
+    return lower ? toLower(std::move(text)) : text;
+}
 }  // namespace
+
+bool ThreadDefinition::supportsTruncation() const
+{
+    return truncatedDefault.has_value()
+        && truncatedProfile.status == ProfileStatus::Valid
+        && !truncatedProfile.wire.isNull();
+}
+
+double ThreadDefinition::truncationDiameterOffset(double pitch) const
+{
+    return supportsTruncation() ? -2.0 * truncatedProfile.maxX * pitch : 0.0;
+}
+
+bool ThreadDefinition::rowMatchesSeries(size_t row, const std::string& seriesName) const
+{
+    if (seriesName.empty()) {
+        return true;
+    }
+    return row < series.size() && series[row] == seriesName;
+}
 
 bool ThreadManager::isWhitworthThread(const std::string& threadType)
 {
@@ -227,7 +322,7 @@ const ThreadDefinition::Profile* ThreadManager::selectThreadProfile(
 )
 {
     using ProfileStatus = ThreadDefinition::ProfileStatus;
-    if (!isInternalThread && truncated && isTruncationOffered(definition)) {
+    if (!isInternalThread && truncated && definition.supportsTruncation()) {
         return &definition.truncatedProfile;
     }
     if (!isInternalThread && definition.externalProfile.status == ProfileStatus::Valid
@@ -320,9 +415,8 @@ std::vector<std::string> ThreadManager::getThreadTypeNameEnums() const
     return result;
 }
 
-std::vector<double> ThreadManager::getThreadDiameterValues(const int threadType) const
+std::vector<double> ThreadManager::getThreadDiameterValues(const ThreadDefinition& definition)
 {
-    const auto& definition = checkedThreadDefinition(definitions, threadType);
     std::set<double> uniqueDiameters;
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
     for (size_t row = 0; row < rowCount; ++row) {
@@ -336,10 +430,15 @@ std::vector<double> ThreadManager::getThreadDiameterValues(const int threadType)
     return {uniqueDiameters.begin(), uniqueDiameters.end()};
 }
 
+std::vector<double> ThreadManager::getThreadDiameterValues(const int threadType) const
+{
+    return getThreadDiameterValues(checkedThreadDefinition(definitions, threadType));
+}
+
 std::vector<std::string> ThreadManager::getThreadDiameterLabels(const int threadType) const
 {
     const auto& definition = checkedThreadDefinition(definitions, threadType);
-    const std::vector<double> diameters = getThreadDiameterValues(threadType);
+    const std::vector<double> diameters = getThreadDiameterValues(definition);
     const bool nominalLabels = usesNominalSizeLabels(definition.id);
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
 
@@ -434,10 +533,8 @@ ThreadManager::ResolvedThreadSelection ThreadManager::resolveThreadSelection(
 {
     const auto& definition = checkedThreadDefinition(definitions, threadType);
 
-    const auto isPositive = [](const std::optional<double>& value) {
-        return value && std::isfinite(*value) && *value > 0.0;
-    };
-    if ((custom.pitch && !isPositive(custom.pitch)) || (custom.size && !isPositive(custom.size))) {
+    if ((custom.pitch && !isPositiveFinite(custom.pitch))
+        || (custom.size && !isPositiveFinite(custom.size))) {
         throw Base::ValueError(QT_TRANSLATE_NOOP(
             "Exception",
             "Thread error: Custom thread size and pitch must be finite and greater than zero"
@@ -491,10 +588,26 @@ double ThreadManager::getMinorDiameterForRow(
         throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread definition row out of range"));
     }
 
+    return getMinorDiameterForRow(
+        definition,
+        row,
+        parseThreadValue(definition.sizes[row]),
+        parseThreadValue(definition.pitches[row]),
+        preferExternalProfile
+    );
+}
+
+double ThreadManager::getMinorDiameterForRow(
+    const ThreadDefinition& definition,
+    size_t row,
+    double majorDiameter,
+    double pitch,
+    bool preferExternalProfile
+) const
+{
     if (row < definition.minorDiameters.size() && !definition.minorDiameters[row].empty()) {
         try {
             const double value = std::abs(parseThreadValue(definition.minorDiameters[row]));
-            const double majorDiameter = parseThreadValue(definition.sizes[row]);
             if (value <= Precision::Confusion() || value >= majorDiameter) {
                 throw Base::ValueError(
                     "Thread definition '" + definition.id + "' contains an invalid minor diameter"
@@ -512,8 +625,6 @@ double ThreadManager::getMinorDiameterForRow(
         }
     }
 
-    const double majorDiameter = parseThreadValue(definition.sizes[row]);
-    const double pitch = parseThreadValue(definition.pitches[row]);
     if (majorDiameter <= Precision::Confusion() || pitch <= Precision::Confusion()) {
         throw Base::ValueError(
             "Thread definition '" + definition.id
@@ -619,8 +730,8 @@ double ThreadManager::getSupportDiameter(
     if (!isInternalThread) {
         return selection.majorDiameter;
     }
-    const double offset = truncated ? truncationDiameterOffset(*selection.definition, selection.pitch)
-                                    : 0.0;
+    const double offset
+        = truncated ? selection.definition->truncationDiameterOffset(selection.pitch) : 0.0;
     return getMinorDiameterForSelection(selection, false) + offset;
 }
 
@@ -640,7 +751,7 @@ double ThreadManager::getMajorDiameterForMinor(
     }
     const auto& definition = checkedThreadDefinition(definitions, threadType);
     const double minorDiameter
-        = supportDiameter - (truncated ? truncationDiameterOffset(definition, pitch) : 0.0);
+        = supportDiameter - (truncated ? definition.truncationDiameterOffset(pitch) : 0.0);
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
     for (size_t row = 0; row < rowCount; ++row) {
         if (std::abs(parseThreadValue(definition.pitches[row]) - pitch)
@@ -668,7 +779,7 @@ std::vector<std::pair<double, size_t>> ThreadManager::getThreadPitchRows(
 ) const
 {
     const auto& definition = checkedThreadDefinition(definitions, threadType);
-    const auto diameters = getThreadDiameterValues(threadType);
+    const auto diameters = getThreadDiameterValues(definition);
     if (threadDiameter < 0 || static_cast<size_t>(threadDiameter) >= diameters.size()) {
         throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread size out of range"));
     }
@@ -676,7 +787,7 @@ std::vector<std::pair<double, size_t>> ThreadManager::getThreadPitchRows(
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
     std::vector<std::pair<double, size_t>> rows;
     for (size_t row = 0; row < rowCount; ++row) {
-        if (!rowMatchesSeries(definition, row, series)) {
+        if (!definition.rowMatchesSeries(row, series)) {
             continue;
         }
         if (std::abs(parseThreadValue(definition.sizes[row]) - targetDiameter)
@@ -760,7 +871,7 @@ std::vector<std::string> ThreadManager::getThreadSeriesForSize(
 ) const
 {
     const auto& definition = checkedThreadDefinition(definitions, threadType);
-    const auto diameters = getThreadDiameterValues(threadType);
+    const auto diameters = getThreadDiameterValues(definition);
     if (threadDiameter < 0 || static_cast<size_t>(threadDiameter) >= diameters.size()) {
         throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread size out of range"));
     }
@@ -768,7 +879,7 @@ std::vector<std::string> ThreadManager::getThreadSeriesForSize(
     std::vector<std::string> result;
     for (const auto& series : definition.seriesNames) {
         for (size_t row = 0; row < rowCount; ++row) {
-            if (!rowMatchesSeries(definition, row, series)) {
+            if (!definition.rowMatchesSeries(row, series)) {
                 continue;
             }
             if (std::abs(parseThreadValue(definition.sizes[row]) - diameters[threadDiameter])
@@ -799,7 +910,7 @@ const ThreadDefinition* ThreadManager::findThreadDefinition(int threadType) cons
     return &definitions[threadType];
 }
 
-const ThreadDefinition* ThreadManager::findSeriesGroupLeader(int threadType) const
+const ThreadDefinition* ThreadManager::findSeries(int threadType) const
 {
     const ThreadDefinition* definition = findThreadDefinition(threadType);
     if (!definition) {
@@ -809,33 +920,34 @@ const ThreadDefinition* ThreadManager::findSeriesGroupLeader(int threadType) con
     return members.empty() ? definition : &definitions[members.front()];
 }
 
-bool ThreadManager::supportsTruncation(const ThreadDefinition& definition)
+int ThreadManager::findDefinitionIndex(const std::string& id) const
 {
-    return isTruncationOffered(definition);
+    for (size_t index = 0; index < definitions.size(); ++index) {
+        if (definitions[index].id == id) {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
 }
 
 std::string ThreadManager::getThreadStandardName(const int threadType) const
 {
     const auto& definition = checkedThreadDefinition(definitions, threadType);
-    const ThreadDefinition* leader = findSeriesGroupLeader(threadType);
-    if (leader && !leader->standard.empty()) {
-        return leader->standard;
+    const ThreadDefinition* series = findSeries(threadType);
+    if (series && !series->standard.empty()) {
+        return series->standard;
     }
     return definition.name;
 }
 
-int ThreadManager::findRelatedThreadType(
-    int threadType,
-    ThreadRelationKind kind,
-    bool findBase
-) const
+int ThreadManager::findRelatedType(int threadType, RelationType kind, bool findBase) const
 {
     const ThreadDefinition* definition = findThreadDefinition(threadType);
     if (!definition) {
         return -1;
     }
 
-    const std::string ThreadDefinition::* relationField = kind == ThreadRelationKind::RType
+    const std::string ThreadDefinition::* relationField = kind == RelationType::RType
         ? &ThreadDefinition::rTypeOf
         : &ThreadDefinition::decimalOf;
     const std::string& field = definition->*relationField;
@@ -860,7 +972,7 @@ int ThreadManager::findRelatedThreadType(
 double ThreadManager::roundCustomThreadSize(const int threadType, const double size) const
 {
     if (!std::isfinite(size) || size <= 0.0
-        || findRelatedThreadType(threadType, ThreadRelationKind::Decimal, false) < 0) {
+        || findRelatedType(threadType, RelationType::Decimal, false) < 0) {
         return size;
     }
     const double inches = size / 25.4;
@@ -879,13 +991,9 @@ std::vector<int> ThreadManager::getThreadTypeGroupMembers(const int threadType) 
 
     std::vector<int> members;
     for (const auto& id : group->ids) {
-        const auto found = std::find_if(
-            definitions.begin(),
-            definitions.end(),
-            [&id](const ThreadDefinition& candidate) { return candidate.id == id; }
-        );
-        if (found != definitions.end()) {
-            members.push_back(static_cast<int>(found - definitions.begin()));
+        const int index = findDefinitionIndex(id);
+        if (index >= 0) {
+            members.push_back(index);
         }
     }
     return members;
@@ -894,8 +1002,8 @@ std::vector<int> ThreadManager::getThreadTypeGroupMembers(const int threadType) 
 std::vector<int> ThreadManager::getThreadSeriesGroupMembers(const int threadType) const
 {
     checkedThreadDefinition(definitions, threadType);
-    const int rTypeBase = findRelatedThreadType(threadType, ThreadRelationKind::RType, true);
-    const int decimalBase = findRelatedThreadType(threadType, ThreadRelationKind::Decimal, true);
+    const int rTypeBase = findRelatedType(threadType, RelationType::RType, true);
+    const int decimalBase = findRelatedType(threadType, RelationType::Decimal, true);
     const int baseType = rTypeBase >= 0 ? rTypeBase : decimalBase >= 0 ? decimalBase : threadType;
     const ThreadTypeGroup* group
         = findThreadTypeGroup(definitions[baseType].id, ThreadTypeSelector::PitchSeries);
@@ -905,23 +1013,18 @@ std::vector<int> ThreadManager::getThreadSeriesGroupMembers(const int threadType
 
     std::vector<int> members;
     for (const auto& id : group->ids) {
-        const auto found = std::find_if(
-            definitions.begin(),
-            definitions.end(),
-            [&id](const ThreadDefinition& candidate) { return candidate.id == id; }
-        );
-        if (found == definitions.end()) {
+        int member = findDefinitionIndex(id);
+        if (member < 0) {
             continue;
         }
-        int member = static_cast<int>(found - definitions.begin());
         if (rTypeBase >= 0) {
-            member = findRelatedThreadType(member, ThreadRelationKind::RType, false);
+            member = findRelatedType(member, RelationType::RType, false);
             if (member < 0) {
                 continue;
             }
         }
         else if (decimalBase >= 0) {
-            member = findRelatedThreadType(member, ThreadRelationKind::Decimal, false);
+            member = findRelatedType(member, RelationType::Decimal, false);
             if (member < 0) {
                 continue;
             }
@@ -940,7 +1043,7 @@ std::string ThreadManager::getThreadDesignations(
 {
     std::string designation = buildThreadDesignation(selection, isLeftHanded, threadClass);
     if (truncated && designation != "---" && selection.definition
-        && supportsTruncation(*selection.definition)
+        && selection.definition->supportsTruncation()
         && designatesTruncation(selection.definition->id)) {
         designation += " trunc";
     }
@@ -971,42 +1074,6 @@ std::string ThreadManager::buildThreadDesignation(
         ? definition.customSeriesDesignation
         : id;
 
-    const auto formatNumber = [](double value) {
-        std::ostringstream oss;
-        oss << std::noshowpoint << value;
-        return oss.str();
-    };
-    const auto threadsPerInch = [&]() {
-        const double tpi = 25.4 / selection.pitch;
-        if (isCustom) {
-            return formatTrimmedDecimal(tpi, 3);
-        }
-        for (const double step : {1.0, 0.5, 0.25, 0.125}) {
-            const double candidate = std::round(tpi / step) * step;
-            if (candidate <= 0.0 || std::abs(tpi - candidate) / candidate > 0.002) {
-                continue;
-            }
-            const long wholeHalves = std::lround(candidate * 2.0);
-            if (std::abs(candidate * 2.0 - static_cast<double>(wholeHalves)) > 1e-9) {
-                return formatTrimmedDecimal(candidate, 3);
-            }
-            const std::string whole = std::to_string(wholeHalves / 2);
-            return wholeHalves % 2 == 0 ? whole : whole + " 1/2";
-        }
-        return formatTrimmedDecimal(tpi, 3);
-    };
-    const auto inchSize = [&]() {
-        if (!isCustomSize) {
-            return designation;
-        }
-        if (definition.customSizeUnit == "in") {
-            std::ostringstream oss;
-            oss << std::fixed << std::setprecision(4) << selection.majorDiameter / 25.4;
-            return oss.str();
-        }
-        return formatNumber(selection.majorDiameter);
-    };
-
     if (id == "ISOMetricProfile" || id == "ISOMetricFineProfile") {
         std::string result = "M" + formatNumber(selection.majorDiameter);
         if (id == "ISOMetricFineProfile" || isCustom) {
@@ -1018,13 +1085,24 @@ std::string ThreadManager::buildThreadDesignation(
         return result + handSuffix;
     }
 
-    const std::string size = inchSize();
+    std::string size = designation;
+    if (isCustomSize) {
+        if (definition.customSizeUnit == "in") {
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(4) << selection.majorDiameter / 25.4;
+            size = oss.str();
+        }
+        else {
+            size = formatNumber(selection.majorDiameter);
+        }
+    }
     if (size.empty()) {
         return "---";
     }
 
     if (isUnifiedThread(id)) {
-        std::string result = size + "-" + threadsPerInch() + " " + seriesCode;
+        std::string result = size + "-" + formatThreadsPerInch(selection.pitch, isCustom) + " "
+            + seriesCode;
         if (hasClass) {
             result += "-" + threadClass;
         }
@@ -1038,36 +1116,31 @@ std::string ThreadManager::buildThreadDesignation(
     if (ThreadManager::isWhitworthThread(id)) {
         const bool selectedSeries = id == "WhitS" || id == "WhitSDecimal";
         const std::string whitworthCode = selectedSeries && !isCustom ? "Whit S" : seriesCode;
-        bool hasDecimalVariant = false;
+        bool hasDecimal = false;
         if (isCustomSize && definition.decimalOf.empty()) {
             for (const auto& candidate : definitions) {
                 if (&candidate != &definition && candidate.decimalOf == definition.id) {
-                    hasDecimalVariant = true;
+                    hasDecimal = true;
                     break;
                 }
             }
         }
         const std::string whitworthSize = isCustomSize
-            ? (hasDecimalVariant ? formatMixedFraction(selection.majorDiameter / 25.4)
-                                 : formatTrimmedDecimal(selection.majorDiameter / 25.4, 4))
+            ? (hasDecimal ? formatMixedFraction(selection.majorDiameter / 25.4)
+                          : formatTrimmedDecimal(selection.majorDiameter / 25.4, 4))
             : size;
-        std::string result = whitworthSize + " in - " + threadsPerInch() + " " + whitworthCode
+        std::string result = whitworthSize + " in - "
+            + formatThreadsPerInch(selection.pitch, isCustom) + " " + whitworthCode
             + (leftHanded ? ", LH" : "");
         if (hasClass) {
-            std::string lowerClass = threadClass;
-            std::transform(
-                lowerClass.begin(),
-                lowerClass.end(),
-                lowerClass.begin(),
-                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); }
-            );
-            result += " (" + lowerClass + ")";
+            result += " (" + toLower(threadClass) + ")";
         }
         return result;
     }
 
     if (isAnsiPipeThread(id)) {
-        return size + "-" + threadsPerInch() + " " + id + (leftHanded ? "-LH" : "");
+        return size + "-" + formatThreadsPerInch(selection.pitch, isCustom) + " " + id
+            + (leftHanded ? "-LH" : "");
     }
 
     return size + handSuffix;
@@ -1129,69 +1202,65 @@ std::optional<ThreadManager::ThreadSizeSelection> ThreadManager::findNearestMino
     }
 
     const auto& definition = definitions[threadType];
-    const std::vector<double> diameters = getThreadDiameterValues(threadType);
+    const std::vector<double> diameters = getThreadDiameterValues(definition);
     std::optional<ThreadSizeSelection> bestSelection;
     double bestDistance = std::numeric_limits<double>::max();
 
-    const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
-    for (size_t row = 0; row < rowCount; ++row) {
-        if (!customPitch && !rowMatchesSeries(definition, row, series)) {
-            continue;
-        }
+    if (customPitch) {
+        const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
+        for (size_t row = 0; row < rowCount; ++row) {
+            const double majorDiameter = parseThreadValue(definition.sizes[row]);
+            const double rowPitch = parseThreadValue(definition.pitches[row]);
 
-        const double majorDiameter = parseThreadValue(definition.sizes[row]);
-        const double rowPitch = parseThreadValue(definition.pitches[row]);
-
-        int sizeIndex = -1;
-        for (size_t i = 0; i < diameters.size(); ++i) {
-            if (std::abs(diameters[i] - majorDiameter) < threadDefinitionTolerance) {
-                sizeIndex = static_cast<int>(i);
-                break;
+            int sizeIndex = -1;
+            for (size_t i = 0; i < diameters.size(); ++i) {
+                if (std::abs(diameters[i] - majorDiameter) < threadDefinitionTolerance) {
+                    sizeIndex = static_cast<int>(i);
+                    break;
+                }
             }
-        }
-        if (sizeIndex < 0) {
-            continue;
-        }
+            if (sizeIndex < 0) {
+                continue;
+            }
 
-        if (customPitch) {
             double minorDiameter = 0.0;
             try {
                 minorDiameter = std::abs(rowPitch - *customPitch) < threadDefinitionTolerance
-                    ? getMinorDiameterForRow(definition, row, false)
+                    ? getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false)
                     : computeMinorDiameter(definition, majorDiameter, *customPitch, false);
             }
             catch (const Base::ValueError&) {
                 continue;
             }
             if (truncated) {
-                minorDiameter += truncationDiameterOffset(definition, *customPitch);
+                minorDiameter += definition.truncationDiameterOffset(*customPitch);
             }
             const double distance = std::abs(minorDiameter - diameter);
             if (distance < bestDistance) {
                 bestDistance = distance;
                 bestSelection = ThreadSizeSelection {sizeIndex, -1, minorDiameter};
             }
-            continue;
         }
+        return bestSelection;
+    }
 
-        const auto pitchRows = getThreadPitchRows(threadType, sizeIndex, series);
-        int pitchIndex = -1;
-        for (size_t i = 0; i < pitchRows.size(); ++i) {
-            if (pitchRows[i].second == row) {
-                pitchIndex = static_cast<int>(i);
-                break;
+    for (size_t sizeIndex = 0; sizeIndex < diameters.size(); ++sizeIndex) {
+        const auto pitchRows = getThreadPitchRows(threadType, static_cast<int>(sizeIndex), series);
+        for (size_t pitchIndex = 0; pitchIndex < pitchRows.size(); ++pitchIndex) {
+            const auto& [rowPitch, row] = pitchRows[pitchIndex];
+            const double majorDiameter = parseThreadValue(definition.sizes[row]);
+            const double minorDiameter
+                = getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false)
+                + (truncated ? definition.truncationDiameterOffset(rowPitch) : 0.0);
+            const double distance = std::abs(minorDiameter - diameter);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestSelection = ThreadSizeSelection {
+                    static_cast<int>(sizeIndex),
+                    static_cast<int>(pitchIndex),
+                    minorDiameter
+                };
             }
-        }
-        if (pitchIndex < 0) {
-            continue;
-        }
-
-        const double minorDiameter = getMinorDiameterForRow(definition, row, false)
-            + (truncated ? truncationDiameterOffset(definition, rowPitch) : 0.0);
-        const double distance = std::abs(minorDiameter - diameter);
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            bestSelection = ThreadSizeSelection {sizeIndex, pitchIndex, minorDiameter};
         }
     }
 
@@ -1748,64 +1817,14 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         }
     }
 
-    const auto readString = [varset](const char* name, std::string& target) {
-        auto* prop = varset->getPropertyByName(name);
-        if (!prop) {
-            return;
-        }
-        if (auto* stringProp = dynamic_cast<App::PropertyString*>(prop)) {
-            target = stringProp->getValue();
-        }
-        else {
-            Base::Console().log(
-                "Property '%s' found in VarSet but is not string. Ignoring it.\n",
-                name
-            );
-        }
-    };
-    const auto readBool = [varset](const char* name, bool& target) {
-        auto* prop = varset->getPropertyByName(name);
-        if (!prop) {
-            return;
-        }
-        if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-            target = boolProp->getValue();
-        }
-        else {
-            Base::Console().log(
-                "Property '%s' found in VarSet but is not bool. Ignoring it.\n",
-                name
-            );
-        }
-    };
-    const auto readUnit = [&readString, &definition](
-                              const char* name,
-                              std::string& target,
-                              const std::vector<std::string>& allowed
-                          ) {
-        std::string unit = target;
-        readString(name, unit);
-        if (std::find(allowed.begin(), allowed.end(), unit) == allowed.end()) {
-            Base::Console().warning(
-                "Thread definition '%s': property '%s' has unsupported value '%s'. Using '%s'.\n",
-                definition.id.c_str(),
-                name,
-                unit.c_str(),
-                target.c_str()
-            );
-            return;
-        }
-        target = unit;
-    };
-
-    readString("Standard", definition.standard);
-    readBool("CustomPitch", definition.customPitch);
-    readUnit("PitchUnit", definition.pitchUnit, {"mm", "tpi"});
-    readBool("CustomSize", definition.customSize);
-    readUnit("CustomSizeUnit", definition.customSizeUnit, {"mm", "in"});
-    readString("CustomSeriesDesignation", definition.customSeriesDesignation);
-    readString("DecimalOf", definition.decimalOf);
-    readBool("SeriesFirst", definition.seriesFirst);
+    readVarSetString(varset, "Standard", definition.standard);
+    readVarSetBool(varset, "CustomPitch", definition.customPitch);
+    readVarSetUnit(varset, definition.id, "PitchUnit", definition.pitchUnit, {"mm", "tpi"});
+    readVarSetBool(varset, "CustomSize", definition.customSize);
+    readVarSetUnit(varset, definition.id, "CustomSizeUnit", definition.customSizeUnit, {"mm", "in"});
+    readVarSetString(varset, "CustomSeriesDesignation", definition.customSeriesDesignation);
+    readVarSetString(varset, "DecimalOf", definition.decimalOf);
+    readVarSetBool(varset, "SeriesFirst", definition.seriesFirst);
 
     if (auto* prop = varset->getPropertyByName("Truncated")) {
         if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
@@ -1850,17 +1869,6 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
         {"series", &series}
     };
 
-    auto sanitizeString = [](std::string str, bool lower) -> std::string {
-        str.erase(std::remove(str.begin(), str.end(), '\''), str.end());
-        str.erase(std::remove(str.begin(), str.end(), '\"'), str.end());
-        if (lower) {
-            std::transform(str.begin(), str.end(), str.begin(), [](unsigned char ch) {
-                return static_cast<char>(std::tolower(ch));
-            });
-        }
-        return str;
-    };
-
     for (auto* docObj : doc->getObjects()) {
         if (docObj && docObj->getTypeId().isDerivedFrom(Spreadsheet::Sheet::getClassTypeId())) {
             auto* sheet = static_cast<Spreadsheet::Sheet*>(docObj);
@@ -1875,7 +1883,7 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
                 if (auto* cell = sheet->getCell(App::CellAddress(0, col))) {
                     std::string headerName;
                     if (cell->getStringContent(headerName) && !headerName.empty()) {
-                        std::string cleanHeader = sanitizeString(headerName, true);
+                        std::string cleanHeader = sanitizeSpreadsheetText(headerName, true);
                         headerToCol[cleanHeader] = col;
                     }
                 }
@@ -1900,7 +1908,7 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
                             cell->getStringContent(value);
                         }
                     }
-                    values[name] = sanitizeString(value, false);
+                    values[name] = sanitizeSpreadsheetText(value, false);
                 }
 
                 // Clearance columns contain independent enumeration options, not row data.
@@ -1910,10 +1918,14 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
                     }
                 }
 
-                const bool hasRowData = std::any_of(values.begin(), values.end(), [](const auto& item) {
-                    return item.first != "internalclearance" && item.first != "externalclearance"
-                        && !item.second.empty();
-                });
+                bool hasRowData = false;
+                for (const auto& [colName, colValue] : values) {
+                    if (colName != "internalclearance" && colName != "externalclearance"
+                        && !colValue.empty()) {
+                        hasRowData = true;
+                        break;
+                    }
+                }
                 if (!hasRowData) {
                     continue;
                 }
@@ -1976,9 +1988,13 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
     definition.externalClearances = std::move(externalClearances);
 
     definition.seriesNames.clear();
-    const bool hasSeries = std::any_of(series.begin(), series.end(), [](const std::string& name) {
-        return !name.empty();
-    });
+    bool hasSeries = false;
+    for (const std::string& name : series) {
+        if (!name.empty()) {
+            hasSeries = true;
+            break;
+        }
+    }
     if (hasSeries) {
         for (size_t row = 0; row < series.size(); ++row) {
             const std::string& name = series[row];

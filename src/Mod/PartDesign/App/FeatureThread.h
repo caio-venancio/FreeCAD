@@ -146,8 +146,12 @@ private:
     void syncThreadTypeName();
     void seedCustomThreadValues();
     std::string getThreadSeriesName() const;
-    double computeRadialClearance(double pitch) const;
-    ThreadExtent resolveThreadExtent(const Part::TopoShape& base);
+    double computeClearance(double pitch) const;
+    ThreadExtent resolveThreadExtent(
+        const Part::TopoShape& base,
+        double* faceHeight = nullptr,
+        double* startOffset = nullptr
+    );
     ThreadManager threadManager;
     ThreadUtils threadUtils {&threadManager};
     Part::TopoShape reducedBasePreviewShape;

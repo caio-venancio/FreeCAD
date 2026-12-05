@@ -91,12 +91,16 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
         Profile externalProfile;
         std::optional<bool> truncatedDefault;
         Profile truncatedProfile;
+
+        bool supportsTruncation() const;
+        double truncationDiameterOffset(double pitch) const;
+        bool rowMatchesSeries(size_t row, const std::string& seriesName) const;
     };
 
 class PartDesignExport ThreadManager
 {
 public:
-    enum class ThreadRelationKind
+    enum class RelationType
     {
         RType,
         Decimal
@@ -159,10 +163,9 @@ public:
     ) const;
     std::vector<std::string> getThreadClasses(const int threadType, const bool isInternal) const;
     const ThreadDefinition* findThreadDefinition(int threadType) const;
-    const ThreadDefinition* findSeriesGroupLeader(int threadType) const;
-    static bool supportsTruncation(const ThreadDefinition& definition);
+    const ThreadDefinition* findSeries(int threadType) const;
     std::string getThreadStandardName(const int threadType) const;
-    int findRelatedThreadType(int threadType, ThreadRelationKind kind, bool findBase) const;
+    int findRelatedType(int threadType, RelationType kind, bool findBase) const;
     double roundCustomThreadSize(const int threadType, const double size) const;
     std::vector<int> getThreadTypeGroupMembers(const int threadType) const;
     std::vector<int> getThreadSeriesGroupMembers(const int threadType) const;
@@ -214,6 +217,7 @@ public:
     ) const;
     double getThreadClassClearance(double pitch, const App::PropertyEnumeration& threadClass) const;
 private:
+    static std::vector<double> getThreadDiameterValues(const ThreadDefinition& definition);
     std::vector<std::pair<double, size_t>> getThreadPitchRows(
         const int threadType,
         const int threadDiameter,
@@ -229,6 +233,14 @@ private:
         size_t row,
         bool preferExternalProfile
     ) const;
+    double getMinorDiameterForRow(
+        const ThreadDefinition& definition,
+        size_t row,
+        double majorDiameter,
+        double pitch,
+        bool preferExternalProfile
+    ) const;
+    int findDefinitionIndex(const std::string& id) const;
     double computeMinorDiameter(
         const ThreadDefinition& definition,
         double majorDiameter,

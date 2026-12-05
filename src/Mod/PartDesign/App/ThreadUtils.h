@@ -46,7 +46,7 @@ public:
     {}
 
     TopoDS_Shape makeThread(
-        const gp_Ax2& frame,
+        const gp_Ax2& axis,
         double length,
         const ThreadManager::ResolvedThreadSelection& selection,
         int leftHanded,
@@ -115,7 +115,7 @@ public:
         const App::PropertyLinkSub& lateralFace,
         const App::PropertyLinkSub& startFace,
         Part::TopoShape base,
-        double correctedMajorRadius
+        double majorRadius
     );
     gp_Pnt getThreadEndPoint(
         const App::PropertyLinkSub& lateralFace,
@@ -142,7 +142,7 @@ private:
         bool isInternalThread,
         bool truncated,
         double majorRadius,
-        const gp_Ax2& frame
+        const gp_Ax2& axis
     ) const;
     Part::TopoShape makeLegacyThreadProfile(
         const std::string& threadType,

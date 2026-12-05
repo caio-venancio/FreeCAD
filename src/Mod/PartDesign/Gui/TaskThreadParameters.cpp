@@ -493,16 +493,16 @@ void TaskThreadParameters::threadRTypeChanged(bool checked)
 
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    const int rTypeBase = manager.findRelatedThreadType(
+    const int rTypeBase = manager.findRelatedType(
         currentType,
-        PartDesign::ThreadManager::ThreadRelationKind::RType,
+        PartDesign::ThreadManager::RelationType::RType,
         true
     );
     int threadType = -1;
     if (checked && rTypeBase < 0) {
-        threadType = manager.findRelatedThreadType(
+        threadType = manager.findRelatedType(
             currentType,
-            PartDesign::ThreadManager::ThreadRelationKind::RType,
+            PartDesign::ThreadManager::RelationType::RType,
             false
         );
     }
@@ -554,23 +554,23 @@ void TaskThreadParameters::threadSizeTypeChanged(int index)
     const int currentType = thread->ThreadType.getValue();
     int threadType = -1;
     if (decimal) {
-        threadType = manager.findRelatedThreadType(
+        threadType = manager.findRelatedType(
             currentType,
-            PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+            PartDesign::ThreadManager::RelationType::Decimal,
             false
         );
         if (threadType < 0
-            && manager.findRelatedThreadType(
+            && manager.findRelatedType(
                    currentType,
-                   PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                   PartDesign::ThreadManager::RelationType::Decimal,
                    true
                )
                 < 0
             && manager.findThreadDefinition(currentType)) {
             for (const int member : manager.getThreadSeriesGroupMembers(currentType)) {
-                threadType = manager.findRelatedThreadType(
+                threadType = manager.findRelatedType(
                     member,
-                    PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                    PartDesign::ThreadManager::RelationType::Decimal,
                     false
                 );
                 if (threadType >= 0) {
@@ -580,9 +580,9 @@ void TaskThreadParameters::threadSizeTypeChanged(int index)
         }
     }
     else {
-        threadType = manager.findRelatedThreadType(
+        threadType = manager.findRelatedType(
             currentType,
-            PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+            PartDesign::ThreadManager::RelationType::Decimal,
             true
         );
     }
@@ -661,7 +661,7 @@ void TaskThreadParameters::threadSeriesChanged(int index)
     const auto& manager = thread->getThreadManager();
     const QVariant typeData = ui->seriesCombo->itemData(index, Qt::UserRole);
     const auto* leader = thread->ThreadType.isValid()
-        ? manager.findSeriesGroupLeader(thread->ThreadType.getValue())
+        ? manager.findSeries(thread->ThreadType.getValue())
         : nullptr;
     const bool seriesFirst = leader && leader->seriesFirst;
     setupTransaction();
@@ -682,23 +682,23 @@ void TaskThreadParameters::threadSeriesChanged(int index)
         }
 
         int customType = currentType;
-        if (manager.findRelatedThreadType(
+        if (manager.findRelatedType(
                 currentType,
-                PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                PartDesign::ThreadManager::RelationType::Decimal,
                 true
             )
                 < 0
-            && manager.findRelatedThreadType(
+            && manager.findRelatedType(
                    currentType,
-                   PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                   PartDesign::ThreadManager::RelationType::Decimal,
                    false
                )
                 < 0
             && manager.findThreadDefinition(currentType)) {
             for (const int member : manager.getThreadSeriesGroupMembers(currentType)) {
-                if (manager.findRelatedThreadType(
+                if (manager.findRelatedType(
                         member,
-                        PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                        PartDesign::ThreadManager::RelationType::Decimal,
                         false
                     )
                     >= 0) {
@@ -774,7 +774,7 @@ void TaskThreadParameters::customThreadPitchChanged(double value)
         return;
     }
     const auto* leader = thread->ThreadType.isValid()
-        ? thread->getThreadManager().findSeriesGroupLeader(thread->ThreadType.getValue())
+        ? thread->getThreadManager().findSeries(thread->ThreadType.getValue())
         : nullptr;
     const double pitch = (leader && leader->pitchUnit == "tpi") ? 25.4 / value : value;
     setupTransaction();
@@ -900,14 +900,14 @@ void TaskThreadParameters::populateStandardCombo()
     const auto& manager = thread->getThreadManager();
     const std::vector<std::string> names = thread->ThreadTypeName.getEnumVector();
     const int currentType = thread->ThreadType.getValue();
-    const int currentBase = manager.findRelatedThreadType(
+    const int currentBase = manager.findRelatedType(
         currentType,
-        PartDesign::ThreadManager::ThreadRelationKind::RType,
+        PartDesign::ThreadManager::RelationType::RType,
         true
     );
-    const int currentDecimalBase = manager.findRelatedThreadType(
+    const int currentDecimalBase = manager.findRelatedType(
         currentType,
-        PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+        PartDesign::ThreadManager::RelationType::Decimal,
         true
     );
     int selected = -1;
@@ -921,17 +921,17 @@ void TaskThreadParameters::populateStandardCombo()
         if (std::find(groupedTypes.begin(), groupedTypes.end(), i) != groupedTypes.end()) {
             continue;
         }
-        const int rTypeBase = manager.findRelatedThreadType(
+        const int rTypeBase = manager.findRelatedType(
             i,
-            PartDesign::ThreadManager::ThreadRelationKind::RType,
+            PartDesign::ThreadManager::RelationType::RType,
             true
         );
         if (rTypeBase >= 0 && thread->threadTypeMatchesFace(rTypeBase)) {
             continue;
         }
-        if (manager.findRelatedThreadType(
+        if (manager.findRelatedType(
                 i,
-                PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                PartDesign::ThreadManager::RelationType::Decimal,
                 true
             )
             >= 0) {
@@ -1011,16 +1011,16 @@ void TaskThreadParameters::populateRTypeCheck()
     QSignalBlocker blocker(ui->rTypeCheck);
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    const int rTypeBase = manager.findRelatedThreadType(
+    const int rTypeBase = manager.findRelatedType(
         currentType,
-        PartDesign::ThreadManager::ThreadRelationKind::RType,
+        PartDesign::ThreadManager::RelationType::RType,
         true
     );
     const int rTypeVariant = rTypeBase >= 0
         ? currentType
-        : manager.findRelatedThreadType(
+        : manager.findRelatedType(
               currentType,
-              PartDesign::ThreadManager::ThreadRelationKind::RType,
+              PartDesign::ThreadManager::RelationType::RType,
               false
           );
     const bool visible = rTypeVariant >= 0 && thread->threadTypeMatchesFace(rTypeVariant);
@@ -1053,9 +1053,9 @@ void TaskThreadParameters::populateSizeTypeCombo()
         ui->sizeTypeCombo->addItem(tr("Decimal"));
     }
     const bool decimal
-        = thread->getThreadManager().findRelatedThreadType(
+        = thread->getThreadManager().findRelatedType(
               thread->ThreadType.getValue(),
-              PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+              PartDesign::ThreadManager::RelationType::Decimal,
               true
           )
         >= 0;
@@ -1070,15 +1070,15 @@ bool TaskThreadParameters::isSizeTypeAvailable() const
     }
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    if (manager.findRelatedThreadType(
+    if (manager.findRelatedType(
             currentType,
-            PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+            PartDesign::ThreadManager::RelationType::Decimal,
             true
         )
             >= 0
-        || manager.findRelatedThreadType(
+        || manager.findRelatedType(
                currentType,
-               PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+               PartDesign::ThreadManager::RelationType::Decimal,
                false
            )
             >= 0) {
@@ -1089,9 +1089,9 @@ bool TaskThreadParameters::isSizeTypeAvailable() const
     }
     const std::vector<int> members = manager.getThreadSeriesGroupMembers(currentType);
     return std::any_of(members.begin(), members.end(), [&manager](int member) {
-        return manager.findRelatedThreadType(
+        return manager.findRelatedType(
                    member,
-                   PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                   PartDesign::ThreadManager::RelationType::Decimal,
                    false
                )
             >= 0;
@@ -1220,7 +1220,7 @@ void TaskThreadParameters::populateSizeCombo()
 
     const auto& manager = thread->getThreadManager();
     const auto* leader = thread->ThreadType.isValid()
-        ? manager.findSeriesGroupLeader(thread->ThreadType.getValue())
+        ? manager.findSeries(thread->ThreadType.getValue())
         : nullptr;
     const bool seriesFirst = leader && leader->seriesFirst;
     const bool customAllowed = !seriesFirst && !thread->CustomThreadSize.isReadOnly();
@@ -1297,12 +1297,12 @@ void TaskThreadParameters::populateSeriesCombo()
 
     const auto& manager = thread->getThreadManager();
     const auto* leader = thread->ThreadType.isValid()
-        ? manager.findSeriesGroupLeader(currentType)
+        ? manager.findSeries(currentType)
         : nullptr;
     if (leader && leader->seriesFirst) {
-        const int decimalBase = manager.findRelatedThreadType(
+        const int decimalBase = manager.findRelatedType(
             currentType,
-            PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+            PartDesign::ThreadManager::RelationType::Decimal,
             true
         );
         const int fractionalType = decimalBase >= 0 ? decimalBase : currentType;
@@ -1315,9 +1315,9 @@ void TaskThreadParameters::populateSeriesCombo()
         for (const int member : members) {
             int itemType = member;
             if (decimalBase >= 0) {
-                const int variant = manager.findRelatedThreadType(
+                const int variant = manager.findRelatedType(
                     member,
-                    PartDesign::ThreadManager::ThreadRelationKind::Decimal,
+                    PartDesign::ThreadManager::RelationType::Decimal,
                     false
                 );
                 if (variant >= 0) {
@@ -1361,7 +1361,7 @@ void TaskThreadParameters::updateCustomFields()
         return;
     }
     const auto* leader = thread->ThreadType.isValid()
-        ? thread->getThreadManager().findSeriesGroupLeader(thread->ThreadType.getValue())
+        ? thread->getThreadManager().findSeries(thread->ThreadType.getValue())
         : nullptr;
 
     {
@@ -1422,7 +1422,7 @@ void TaskThreadParameters::updateFieldVisibility()
     const bool customSize = custom.size.has_value();
     const bool customPitch = custom.pitch.has_value();
     const auto* leader = thread->ThreadType.isValid()
-        ? thread->getThreadManager().findSeriesGroupLeader(thread->ThreadType.getValue())
+        ? thread->getThreadManager().findSeries(thread->ThreadType.getValue())
         : nullptr;
     const bool seriesFirst = leader && leader->seriesFirst;
     arrangeThreadTypeRows(seriesFirst);

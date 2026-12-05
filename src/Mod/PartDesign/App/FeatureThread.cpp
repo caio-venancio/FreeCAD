@@ -294,19 +294,30 @@ Thread::ThreadExtent Thread::resolveThreadExtent()
     return resolveThreadExtent(base);
 }
 
-Thread::ThreadExtent Thread::resolveThreadExtent(const Part::TopoShape& base)
+Thread::ThreadExtent Thread::resolveThreadExtent(
+    const Part::TopoShape& base,
+    double* faceHeight,
+    double* startOffset
+)
 {
     const gp_Dir direction(threadUtils.getThreadZAxis(LateralFace));
     const gp_Pnt origin = threadUtils.getThreadStartPoint(LateralFace, StartPlane);
     const gp_Pnt nearPoint = threadUtils.getThreadStartPoint(LateralFace, direction);
     const gp_Pnt farPoint = threadUtils.getThreadFarPoint(LateralFace, direction);
     const double cylinderHeight = nearPoint.Distance(farPoint);
+    const double projStart = gp_Vec(nearPoint, origin).Dot(gp_Vec(direction));
+
+    if (faceHeight) {
+        *faceHeight = cylinderHeight;
+    }
+    if (startOffset) {
+        *startOffset = projStart;
+    }
 
     const std::string method(DepthType.getValueAsString());
     double length = 0.0;
 
     if (method == "Dimension") {
-        const double projStart = gp_Vec(nearPoint, origin).Dot(gp_Vec(direction));
         const double availableLength = cylinderHeight - projStart;
         length = std::min(Depth.getValue(), availableLength);
     }
@@ -319,16 +330,14 @@ Thread::ThreadExtent Thread::resolveThreadExtent(const Part::TopoShape& base)
                 getThreadSeriesName(),
                 getCustomThreadValues()
             );
-        const double majorRadius = selection.majorDiameter / 2.0;
-        const double clearance = computeRadialClearance(selection.pitch);
-        const double correctedMajorRadius = IsInternal.getValue()
-            ? (majorRadius + clearance)
-            : (majorRadius - clearance);
+        const double clearance = computeClearance(selection.pitch);
+        const double majorRadius = selection.majorDiameter / 2.0
+            + (IsInternal.getValue() ? clearance : -clearance);
         length = threadUtils.getUpToFirstLength(
             LateralFace,
             StartPlane,
             base,
-            correctedMajorRadius
+            majorRadius
         );
     }
     else if (method == "ThroughAll") {
@@ -501,7 +510,9 @@ try {
     const double conicalAngle = threadUtils.getConicalAngle(LateralFace);
 
     try {
-        const ThreadExtent extent = resolveThreadExtent(base);
+        double cylinderHeight = 0.0;
+        double projStart = 0.0;
+        const ThreadExtent extent = resolveThreadExtent(base, &cylinderHeight, &projStart);
         const gp_Pnt startPoint = extent.origin;
         const double length = extent.length;
         const gp_Vec zDir(extent.direction);
@@ -509,10 +520,6 @@ try {
 
         const gp_Dir axisDir(zDir);
         const gp_Pnt nearPoint = threadUtils.getThreadStartPoint(LateralFace, axisDir);
-        const gp_Pnt farPoint = threadUtils.getThreadFarPoint(LateralFace, axisDir);
-        const double cylinderHeight = nearPoint.Distance(farPoint);
-
-        const double projStart = gp_Vec(nearPoint, startPoint).Dot(gp_Vec(axisDir));
 
         if (projStart < -Precision::Confusion()) {
             return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
@@ -566,7 +573,7 @@ try {
                     series,
                     custom
                 );
-            const double radialClearance = computeRadialClearance(selection.pitch);
+            const double clearance = computeClearance(selection.pitch);
             const ThreadUtils::ThreadEndTrims endTrims = threadUtils.getThreadEndTrims(
                 selection,
                 IsInternal.getValue(),
@@ -574,7 +581,7 @@ try {
                 supportDiameter,
                 usefulThreadLength,
                 -faceSlope,
-                radialClearance,
+                clearance,
                 true,
                 faceSlope
             );
@@ -617,16 +624,16 @@ try {
             }
 
 
-            const gp_Ax2 threadFrame(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(zDir), gp_Dir(xDir));
+            const gp_Ax2 axis(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(zDir), gp_Dir(xDir));
             TopoDS_Shape thread = threadUtils.makeThread(
-                threadFrame,
+                axis,
                 generatedThreadLength,
                 selection,
                 ThreadDirection.getValue(),
                 IsInternal.getValue(),
                 truncated,
                 -faceSlope,
-                radialClearance,
+                clearance,
                 endTrims.farEnd,
                 usefulThreadLength
             );
@@ -1000,7 +1007,7 @@ std::string Thread::getThreadSeriesName() const
     return ThreadSeries.isValid() ? std::string(ThreadSeries.getValueAsString()) : std::string();
 }
 
-double Thread::computeRadialClearance(const double pitch) const
+double Thread::computeClearance(const double pitch) const
 {
     if (UseCustomThreadClearance.getValue()) {
         return CustomThreadClearance.getValue() / 2.0;
@@ -1079,11 +1086,11 @@ void Thread::updateCustomPropertyStatus()
     const ThreadDefinition* def = hasType
         ? threadManager.findThreadDefinition(ThreadType.getValue())
         : nullptr;
-    const ThreadDefinition* leader = hasType
-        ? threadManager.findSeriesGroupLeader(ThreadType.getValue())
+    const ThreadDefinition* series = hasType
+        ? threadManager.findSeries(ThreadType.getValue())
         : nullptr;
-    const bool pitchAllowed = leader && leader->customPitch;
-    const bool sizeAllowed = pitchAllowed && leader->customSize;
+    const bool pitchAllowed = series && series->customPitch;
+    const bool sizeAllowed = pitchAllowed && series->customSize;
     ThreadSizePitch.setReadOnly(!hasType || (def && !def->pitchSelectable));
     ThreadDirection.setReadOnly(!hasType || (def && !def->allowsLeftHand));
     UseCustomThreadPitch.setReadOnly(!pitchAllowed);
@@ -1099,7 +1106,7 @@ void Thread::updateTruncationStatus(bool applyDefault)
     const ThreadDefinition* def = hasType
         ? threadManager.findThreadDefinition(ThreadType.getValue())
         : nullptr;
-    const bool allowed = def && ThreadManager::supportsTruncation(*def);
+    const bool allowed = def && def->supportsTruncation();
     ThreadTruncated.setReadOnly(!allowed);
     std::string standard;
     if (allowed) {
