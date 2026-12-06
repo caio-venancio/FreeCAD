@@ -418,19 +418,6 @@ std::optional<gp_Dir> ViewProviderThread::getThreadNormal(const PartDesign::Thre
     return thread ? thread->getThreadNormal() : std::nullopt;
 }
 
-std::optional<gp_Pnt> ViewProviderThread::getThreadOrigin(const PartDesign::Thread* thread) const
-{
-    return thread ? thread->getThreadOrigin() : std::nullopt;
-}
-
-std::vector<gp_Pnt> ViewProviderThread::getThreadLocations(const PartDesign::Thread* thread) const
-{
-    if (!thread) {
-        return {};
-    }
-    return thread->getThreadLocations();
-}
-
 namespace
 {
 struct ThreadSurfaceSection

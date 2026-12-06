@@ -64,6 +64,7 @@
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <TopExp_Explorer.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <Standard_Failure.hxx>
@@ -87,38 +88,29 @@
 
 using namespace PartDesign;
 
-namespace
-{
-
-constexpr bool useExtendedWhitworthRoot = true;
-}  // namespace
-
 const char* ThreadUtils::ThreadClass_None_Enums[] = {"None", nullptr};
 
 const char* ThreadUtils::ThreadDirectionEnums[] = {"Right", "Left", nullptr};
-
 
 const char* ThreadUtils::DepthTypeEnums[]
     = {"Dimension", "ThroughAll", "UpToGeometry", "UpToFirst", nullptr};
 
 std::optional<Part::TopoShape> ThreadUtils::prepareThreadProfile(
-    const ThreadManager::ResolvedThreadSelection& selection,
-    bool isInternalThread,
-    bool truncated,
+    const ThreadParameters& params,
     double majorRadius,
     const gp_Ax2& axis
 ) const
 {
-    const ThreadDefinition& definition = *selection.definition;
+    const ThreadDefinition& definition = *params.selection.definition;
 
     const ThreadDefinition::Profile* profile
-        = ThreadManager::selectThreadProfile(definition, isInternalThread, truncated);
+        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.truncated);
 
     if (!profile) {
         return std::nullopt;
     }
 
-    if (selection.pitch <= Precision::Confusion()) {
+    if (params.selection.pitch <= Precision::Confusion()) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread pitch must be greater than zero")
         );
@@ -128,7 +120,7 @@ std::optional<Part::TopoShape> ThreadUtils::prepareThreadProfile(
     const gp_Dir axialDirection(axis.Direction());
     const gp_Dir normalDirection(radialDirection.Crossed(axialDirection));
 
-    const double pitch = selection.pitch;
+    const double pitch = params.selection.pitch;
     gp_Trsf transform;
     transform.SetValues(
         pitch * radialDirection.X(),
@@ -360,17 +352,18 @@ Part::TopoShape ThreadUtils::makeExtendedWhitworthThreadProfile(
 
 static std::vector<double> findNormalizedProfileIntersections(
     const TopoDS_Wire& normalizedProfile,
-    const ThreadUtils::NormalizedThreadSupport& support,
+    double xAtYZero,
+    double slope,
     double normalizedTolerance
 )
 {
-    if (!std::isfinite(support.xAtYZero) || !std::isfinite(support.slope)) {
+    if (!std::isfinite(xAtYZero) || !std::isfinite(slope)) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread support line contains invalid values")
         );
     }
 
-    const gp_Pln supportPlane(gp_Pnt(support.xAtYZero, 0.0, 0.0), gp_Dir(1.0, -support.slope, 0.0));
+    const gp_Pln supportPlane(gp_Pnt(xAtYZero, 0.0, 0.0), gp_Dir(1.0, -slope, 0.0));
     const Handle(Geom_Plane) supportSurface = new Geom_Plane(supportPlane);
     std::vector<double> phases;
 
@@ -422,11 +415,15 @@ static std::vector<double> findNormalizedProfileIntersections(
     return phases;
 }
 
-ThreadUtils::ThreadEndTrims ThreadUtils::calculateThreadEndTrims(
+void ThreadUtils::calculateThreadEndTrims(
     const TopoDS_Wire& normalizedProfile,
     double pitch,
-    const NormalizedThreadSupport& nearSupport,
-    const NormalizedThreadSupport& farSupport
+    double nearXAtYZero,
+    double nearSlope,
+    double farXAtYZero,
+    double farSlope,
+    double& nearEnd,
+    double& farEnd
 )
 {
     constexpr double halfPeriod = 0.5;
@@ -458,10 +455,18 @@ ThreadUtils::ThreadEndTrims ThreadUtils::calculateThreadEndTrims(
         ));
     }
 
-    const std::vector<double> nearIntersections
-        = findNormalizedProfileIntersections(normalizedProfile, nearSupport, normalizedTolerance);
-    const std::vector<double> farIntersections
-        = findNormalizedProfileIntersections(normalizedProfile, farSupport, normalizedTolerance);
+    const std::vector<double> nearIntersections = findNormalizedProfileIntersections(
+        normalizedProfile,
+        nearXAtYZero,
+        nearSlope,
+        normalizedTolerance
+    );
+    const std::vector<double> farIntersections = findNormalizedProfileIntersections(
+        normalizedProfile,
+        farXAtYZero,
+        farSlope,
+        normalizedTolerance
+    );
 
     const auto nearIt = std::find_if(
         nearIntersections.begin(),
@@ -484,7 +489,8 @@ ThreadUtils::ThreadEndTrims ThreadUtils::calculateThreadEndTrims(
         ));
     }
 
-    return {*nearIt * pitch, (1.0 - *farIt) * pitch};
+    nearEnd = *nearIt * pitch;
+    farEnd = (1.0 - *farIt) * pitch;
 }
 
 static void validateThreadRadii(double firstRadius, double lastRadius)
@@ -498,18 +504,13 @@ static void validateThreadRadii(double firstRadius, double lastRadius)
     }
 }
 
-ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
-    const ThreadManager::ResolvedThreadSelection& selection,
-    bool isInternalThread,
-    bool truncated,
+void ThreadUtils::getThreadEndTrims(
+    ThreadParameters& params,
     double supportDiameter,
-    double usefulThreadLength,
-    double profileTaperSlope,
-    double clearance,
-    bool referenceAtStart,
-    double supportTaperSlope
+    bool referenceAtStart
 ) const
 {
+    const auto& selection = params.selection;
     if (!selection.definition) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
@@ -518,11 +519,11 @@ ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
     const ThreadDefinition& definition = *selection.definition;
 
     const ThreadDefinition::Profile* selectedProfile
-        = ThreadManager::selectThreadProfile(definition, isInternalThread, truncated);
+        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.truncated);
 
-    if (!std::isfinite(supportDiameter) || !std::isfinite(usefulThreadLength)
-        || !std::isfinite(supportTaperSlope) || supportDiameter <= Precision::Confusion()
-        || usefulThreadLength <= Precision::Confusion()) {
+    if (!std::isfinite(supportDiameter) || !std::isfinite(params.usefulLength)
+        || !std::isfinite(params.faceSlope) || supportDiameter <= Precision::Confusion()
+        || params.usefulLength <= Precision::Confusion()) {
         throw Base::ValueError(QT_TRANSLATE_NOOP(
             "Exception",
             "Thread support diameter and useful length must be greater than zero"
@@ -564,25 +565,27 @@ ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
     }
 
     const double majorRadius = selection.majorDiameter / 2.0
-        + (isInternalThread ? clearance : -clearance);
+        + (params.isInternal ? params.clearance : -params.clearance);
     const double supportRadius = supportDiameter / 2.0;
-    const double taperSlope = profileTaperSlope;
+    const double taperSlope = -params.faceSlope;
     const double farMajorRadius = majorRadius
-        - (referenceAtStart ? usefulThreadLength * taperSlope : 0.0);
-    const double nearMajorRadius = farMajorRadius + usefulThreadLength * taperSlope;
-    const double farSupportRadius = supportRadius + usefulThreadLength * supportTaperSlope;
+        - (referenceAtStart ? params.usefulLength * taperSlope : 0.0);
+    const double nearMajorRadius = farMajorRadius + params.usefulLength * taperSlope;
+    const double farSupportRadius = supportRadius + params.usefulLength * params.faceSlope;
     validateThreadRadii(nearMajorRadius, farMajorRadius);
     validateThreadRadii(supportRadius, farSupportRadius);
     const double farSupportOffset = (farSupportRadius - farMajorRadius) / selection.pitch;
     const double nearSupportOffset = (supportRadius - nearMajorRadius) / selection.pitch;
 
-    const NormalizedThreadSupport nearSupport {nearSupportOffset, -taperSlope};
-    const NormalizedThreadSupport farSupport {farSupportOffset, -taperSlope};
-    return calculateThreadEndTrims(
+    calculateThreadEndTrims(
         TopoDS::Wire(normalizedProfile.getShape()),
         selection.pitch,
-        nearSupport,
-        farSupport
+        nearSupportOffset,
+        -taperSlope,
+        farSupportOffset,
+        -taperSlope,
+        params.nearTrim,
+        params.farTrim
     );
 }
 
@@ -590,16 +593,11 @@ ThreadUtils::ThreadEndTrims ThreadUtils::getThreadEndTrims(
 TopoDS_Shape ThreadUtils::makeThread(
     const gp_Ax2& axis,
     double length,
-    const ThreadManager::ResolvedThreadSelection& selection,
     int leftHanded,
-    bool isInternalThread,
-    bool truncated,
-    double taperSlope,
-    double clearance,
-    double farEndTrim,
-    double usefulThreadLength
+    const ThreadParameters& params
 )
 {
+    const auto& selection = params.selection;
     if (!selection.definition) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
@@ -619,40 +617,35 @@ TopoDS_Shape ThreadUtils::makeThread(
 
     const gp_Vec xDir(axis.XDirection());
     const gp_Vec zDir(axis.Direction());
-    double profileRadius = isInternalThread ? (majorRadius + clearance)
-                                            : (majorRadius - clearance);
+    const double taperSlope = -params.faceSlope;
+    double profileRadius = params.isInternal ? (majorRadius + params.clearance)
+                                             : (majorRadius - params.clearance);
 
-    if (!std::isfinite(farEndTrim) || farEndTrim < 0.0) {
+    if (!std::isfinite(params.farTrim) || params.farTrim < 0.0) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread far-end trim must not be negative")
         );
     }
     if (!std::isfinite(length) || length <= Precision::Confusion()
-        || !std::isfinite(usefulThreadLength) || usefulThreadLength < 0.0
-        || usefulThreadLength + farEndTrim > length + Precision::Confusion()) {
+        || !std::isfinite(params.usefulLength) || params.usefulLength < 0.0
+        || params.usefulLength + params.farTrim > length + Precision::Confusion()) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread error: Invalid generated or useful thread length")
         );
     }
-    if (usefulThreadLength > 0.0) {
-        const double nominalDepth = usefulThreadLength + pitch;
+    if (params.usefulLength > 0.0) {
+        const double nominalDepth = params.usefulLength + pitch;
         validateThreadRadii(majorRadius, majorRadius - nominalDepth * taperSlope);
         validateThreadRadii(profileRadius, profileRadius - nominalDepth * taperSlope);
     }
-    const double radialExtension = (usefulThreadLength + farEndTrim) * taperSlope;
+    const double radialExtension = (params.usefulLength + params.farTrim) * taperSlope;
     majorRadius -= radialExtension;
     profileRadius -= radialExtension;
     validateThreadRadii(majorRadius, majorRadius + length * taperSlope);
     validateThreadRadii(profileRadius, profileRadius + length * taperSlope);
 
     Part::TopoShape threadProfile;
-    const auto preparedProfile = prepareThreadProfile(
-        selection,
-        isInternalThread,
-        truncated,
-        profileRadius,
-        axis
-    );
+    const auto preparedProfile = prepareThreadProfile(params, profileRadius, axis);
     if (preparedProfile) {
         threadProfile = *preparedProfile;
     }
@@ -1609,4 +1602,65 @@ double ThreadUtils::getUpToFirstLength(
 
     return findProjectionLength(common.Shape(), startPoint, zDir, false, true)
         .value_or(guideLength);
+}
+
+TopoDS_Shape ThreadUtils::trimThreadEnds(
+    const TopoDS_Shape& thread,
+    const gp_Ax1& axis,
+    double trimmingStart,
+    double trimmingEnd,
+    double pitch
+) const
+{
+    Bnd_Box threadBounds;
+    BRepBndLib::Add(thread, threadBounds);
+    if (threadBounds.IsVoid()) {
+        throw Base::ValueError(
+            QT_TRANSLATE_NOOP("Exception", "Thread error: Could not determine thread bounds")
+        );
+    }
+
+    const gp_Pnt minCorner = threadBounds.CornerMin();
+    const gp_Pnt maxCorner = threadBounds.CornerMax();
+
+    const gp_Pnt trimmingOrigin = axis.Location().Translated(gp_Vec(axis.Direction()) * trimmingEnd);
+    const gp_Dir trimmingDirection = axis.Direction().Reversed();
+    const gp_Lin trimmingAxis(trimmingOrigin, trimmingDirection);
+
+    double trimmingRadius = 0.0;
+    for (int xIndex = 0; xIndex < 2; ++xIndex) {
+        for (int yIndex = 0; yIndex < 2; ++yIndex) {
+            for (int zIndex = 0; zIndex < 2; ++zIndex) {
+                const gp_Pnt corner(
+                    xIndex == 0 ? minCorner.X() : maxCorner.X(),
+                    yIndex == 0 ? minCorner.Y() : maxCorner.Y(),
+                    zIndex == 0 ? minCorner.Z() : maxCorner.Z()
+                );
+                trimmingRadius = std::max(trimmingRadius, trimmingAxis.Distance(corner));
+            }
+        }
+    }
+    trimmingRadius += pitch;
+
+    BRepPrimAPI_MakeCylinder trimmingCylinder(
+        gp_Ax2(trimmingOrigin, trimmingDirection),
+        trimmingRadius,
+        trimmingEnd - trimmingStart
+    );
+    TopTools_ListOfShape trimArguments;
+    trimArguments.Append(thread);
+    TopTools_ListOfShape trimTools;
+    trimTools.Append(trimmingCylinder.Shape());
+    BRepAlgoAPI_Common trimOperation;
+    trimOperation.SetArguments(trimArguments);
+    trimOperation.SetTools(trimTools);
+    trimOperation.SetFuzzyValue(threadTrimFuzzyValue);
+    trimOperation.Build();
+    if (!trimOperation.IsDone() || trimOperation.Shape().IsNull()
+        || !TopExp_Explorer(trimOperation.Shape(), TopAbs_SOLID).More()) {
+        throw Base::CADKernelError(
+            QT_TRANSLATE_NOOP("Exception", "Thread error: Failed to trim thread ends")
+        );
+    }
+    return trimOperation.Shape();
 }

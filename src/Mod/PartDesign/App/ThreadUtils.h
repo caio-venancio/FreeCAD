@@ -45,17 +45,23 @@ public:
         : manager {threadManager}
     {}
 
+    struct ThreadParameters
+    {
+        ThreadManager::ResolvedThreadSelection selection;
+        bool isInternal {false};
+        bool truncated {false};
+        double clearance {0.0};
+        double usefulLength {0.0};
+        double faceSlope {0.0};
+        double nearTrim {0.0};
+        double farTrim {0.0};
+    };
+
     TopoDS_Shape makeThread(
         const gp_Ax2& axis,
         double length,
-        const ThreadManager::ResolvedThreadSelection& selection,
         int leftHanded,
-        bool isInternalThread,
-        bool truncated,
-        double taperSlope,
-        double clearance,
-        double farEndTrim,
-        double usefulThreadLength = 0.0
+        const ThreadParameters& params
     );
     App::DocumentObjectExecReturn* validateParameters(const App::PropertyLinkSub& lateralFace);
     bool isInternalFace(const App::PropertyLinkSub& faceProp, const TopoDS_Shape& solid);
@@ -78,32 +84,20 @@ public:
     );
     gp_Pnt getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& line);
     std::vector<gp_Pnt> findLineCurveIntersections(const gp_Lin& line, const BRepAdaptor_Curve& curve);
-    struct NormalizedThreadSupport
-    {
-        double xAtYZero;
-        double slope;
-    };
-    struct ThreadEndTrims
-    {
-        double nearEnd;
-        double farEnd;
-    };
-    static ThreadEndTrims calculateThreadEndTrims(
+    static void calculateThreadEndTrims(
         const TopoDS_Wire& normalizedProfile,
         double pitch,
-        const NormalizedThreadSupport& nearSupport,
-        const NormalizedThreadSupport& farSupport
+        double nearXAtYZero,
+        double nearSlope,
+        double farXAtYZero,
+        double farSlope,
+        double& nearEnd,
+        double& farEnd
     );
-    ThreadEndTrims getThreadEndTrims(
-        const ThreadManager::ResolvedThreadSelection& selection,
-        bool isInternalThread,
-        bool truncated,
+    void getThreadEndTrims(
+        ThreadParameters& params,
         double supportDiameter,
-        double usefulThreadLength,
-        double profileTaperSlope,
-        double clearance,
-        bool referenceAtStart = false,
-        double supportTaperSlope = 0.0
+        bool referenceAtStart = false
     ) const;
     double getThroughAllLength(TopoShape base) const;
     double getUpToGeometryLength(
@@ -136,11 +130,16 @@ public:
         const App::PropertyLinkSub& startPlane
     );
     bool isConicalFace(const App::PropertyLinkSub& lateralFace) const;
+    TopoDS_Shape trimThreadEnds(
+        const TopoDS_Shape& thread,
+        const gp_Ax1& axis,
+        double trimmingStart,
+        double trimmingEnd,
+        double pitch
+    ) const;
 private:
     std::optional<Part::TopoShape> prepareThreadProfile(
-        const ThreadManager::ResolvedThreadSelection& selection,
-        bool isInternalThread,
-        bool truncated,
+        const ThreadParameters& params,
         double majorRadius,
         const gp_Ax2& axis
     ) const;
@@ -161,6 +160,8 @@ private:
     static TopoDS_Face getSelectedFace(const App::PropertyLinkSub& faceProp);
     static TopoDS_Shape getSelectedSubShape(const App::PropertyLinkSub& prop);
 
+    static constexpr bool useExtendedWhitworthRoot = true;
+    static constexpr double threadTrimFuzzyValue = 1e-3;
     const ThreadManager* manager;
 };
 

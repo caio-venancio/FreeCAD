@@ -30,6 +30,11 @@
 #include <Mod/Part/App/TopoShape.h>
 #include <Mod/PartDesign/PartDesignGlobal.h>
 
+namespace App
+{
+class VarSet;
+}
+
 namespace PartDesign
 {
 
@@ -89,7 +94,8 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
         std::string customSeriesDesignation;
         Profile profile;
         Profile externalProfile;
-        std::optional<bool> truncatedDefault;
+        bool hasTruncatedDefault {false};
+        bool truncatedDefault {false};
         Profile truncatedProfile;
 
         bool supportsTruncation() const;
@@ -100,6 +106,8 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
 class PartDesignExport ThreadManager
 {
 public:
+    ThreadManager();
+
     enum class RelationType
     {
         RType,
@@ -127,11 +135,14 @@ public:
     ) const;
     struct ResolvedThreadSelection
     {
-        const ThreadDefinition* definition;
+        const ThreadDefinition* definition {nullptr};
         std::optional<size_t> row;
-        double majorDiameter;
-        double pitch;
+        double majorDiameter {0.0};
+        double pitch {0.0};
         bool customPitch {false};
+        int sizeIndex {-1};
+        int pitchIndex {-1};
+        double minorDiameter {0.0};
     };
 
     double getSupportDiameter(
@@ -162,6 +173,7 @@ public:
         const int threadDiameter
     ) const;
     std::vector<std::string> getThreadClasses(const int threadType, const bool isInternal) const;
+    const ThreadDefinition& getThreadDefinition(const App::PropertyEnumeration& threadType) const;
     const ThreadDefinition* findThreadDefinition(int threadType) const;
     const ThreadDefinition* findSeries(int threadType) const;
     std::string getThreadStandardName(const int threadType) const;
@@ -194,13 +206,7 @@ public:
     std::vector<std::string> getThreadTypeNameEnums() const;
 
     int findNearestThreadSize(const int threadType, const double size);
-    struct ThreadSizeSelection
-    {
-        int sizeIndex;
-        int pitchIndex;
-        double minorDiameter;
-    };
-    std::optional<ThreadSizeSelection> findNearestMinorThreadSize(
+    ResolvedThreadSelection findNearestMinorThreadSize(
         const int threadType,
         const double diameter,
         const std::string& series = {},
@@ -216,6 +222,7 @@ public:
         const CustomThreadValues& custom = {}
     ) const;
     double getThreadClassClearance(double pitch, const App::PropertyEnumeration& threadClass) const;
+    static std::string formatTrimmedDecimal(double value, int maxDecimals);
 private:
     static std::vector<double> getThreadDiameterValues(const ThreadDefinition& definition);
     std::vector<std::pair<double, size_t>> getThreadPitchRows(
@@ -256,8 +263,44 @@ private:
         const bool isLeftHanded,
         const std::string& threadClass
     );
+    const ThreadDefinition& checkedThreadDefinition(int threadType) const;
+    static const std::vector<std::string>& ansiPipeThreadIds();
+    static bool isAnsiPipeThread(const std::string& threadType);
+    static bool isUnifiedThread(const std::string& threadType, bool includeRType = true);
+    static bool usesNominalSizeLabels(const std::string& threadType);
+    static const std::vector<std::string>* findThreadGroupIds(
+        const std::string& id,
+        bool pitchSeries
+    );
+    static bool designatesTruncation(const std::string& threadType);
+    static std::string toLower(std::string text);
+    static std::string formatNumber(double value);
+    static bool isPositiveFinite(const std::optional<double>& value);
+    static std::string formatThreadsPerInch(double pitch, bool isCustom);
+    static std::string formatMixedFraction(double inches);
+    static double fractionalSizeStep(double inches);
+    static double parseThreadValue(const std::string& value);
+    static void readVarSetString(App::VarSet* varset, const char* name, std::string& target);
+    static void readVarSetBool(App::VarSet* varset, const char* name, bool& target);
+    static void readVarSetUnit(
+        App::VarSet* varset,
+        const std::string& definitionId,
+        const char* name,
+        std::string& target,
+        const std::vector<std::string>& allowed
+    );
+    static std::string sanitizeSpreadsheetText(std::string text, bool lower);
+    static double getSignedProfileArea(const TopoDS_Wire& wire);
+    static ThreadDefinition::Profile readThreadProfile(
+        App::Document* doc,
+        const char* objectName,
+        bool truncatedCrest = false
+    );
+
+    static constexpr double minorDiameterFuseOverlap = 0.01;
 
     // TODO: ThreadLibrary should be static member or singleton to improve performance
+    ThreadDefinition emptyDefinition;
     std::vector<ThreadDefinition> definitions;
     std::optional<ThreadDefinition> readThreadDefinition(const Base::FileInfo& file);
     std::optional<ThreadDefinition> readThreadDocument(

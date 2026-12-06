@@ -507,15 +507,20 @@ TEST_F(ThreadTest, ThreadEndTrimsFollowMetricProfileSupportIntersection)
     constexpr double pitch = 2.0;
     constexpr double expectedPhase = 1.0 / 8.0;
     constexpr double supportX = -0.75 + 0.75 * (expectedPhase - 0.001) / (0.4375 - 0.001);
-    const PartDesign::ThreadUtils::NormalizedThreadSupport support {supportX, 0.0};
-    const auto trims = PartDesign::ThreadUtils::calculateThreadEndTrims(
+    double nearEnd = 0.0;
+    double farEnd = 0.0;
+    PartDesign::ThreadUtils::calculateThreadEndTrims(
         getProfileWire(profile),
         pitch,
-        support,
-        support
+        supportX,
+        0.0,
+        supportX,
+        0.0,
+        nearEnd,
+        farEnd
     );
-    EXPECT_NEAR(trims.nearEnd, pitch / 8.0, 1e-9);
-    EXPECT_NEAR(trims.farEnd, pitch / 8.0, 1e-9);
+    EXPECT_NEAR(nearEnd, pitch / 8.0, 1e-9);
+    EXPECT_NEAR(farEnd, pitch / 8.0, 1e-9);
 }
 
 TEST_F(ThreadTest, ThreadEndTrimsFollowRoundedWhitworthRootIntersection)
@@ -523,13 +528,20 @@ TEST_F(ThreadTest, ThreadEndTrimsFollowRoundedWhitworthRootIntersection)
     constexpr double pitch = 25.4 / 11.0;
     constexpr double radialOverlap = 0.005;
     constexpr double finishedRoot = -2.0 * 0.960491 / 3.0;
-    const PartDesign::ThreadUtils::NormalizedThreadSupport support {
-        finishedRoot + radialOverlap / pitch,
-        0.0
-    };
+    const double supportX = finishedRoot + radialOverlap / pitch;
     const TopoDS_Wire profile = makeRoundedWhitworthRootProfile();
-    const auto trims
-        = PartDesign::ThreadUtils::calculateThreadEndTrims(profile, pitch, support, support);
+    double nearEnd = 0.0;
+    double farEnd = 0.0;
+    PartDesign::ThreadUtils::calculateThreadEndTrims(
+        profile,
+        pitch,
+        supportX,
+        0.0,
+        supportX,
+        0.0,
+        nearEnd,
+        farEnd
+    );
 
     BRepTools_WireExplorer explorer(profile);
     ASSERT_TRUE(explorer.More());
@@ -537,14 +549,14 @@ TEST_F(ThreadTest, ThreadEndTrimsFollowRoundedWhitworthRootIntersection)
     ASSERT_EQ(rootArc.GetType(), GeomAbs_Circle);
 
     const gp_Circ rootCircle = rootArc.Circle();
-    const double radialDistance = support.xAtYZero - rootCircle.Location().X();
+    const double radialDistance = supportX - rootCircle.Location().X();
     const double intersectionTerm = rootCircle.Radius() * rootCircle.Radius()
         - radialDistance * radialDistance;
     ASSERT_GT(intersectionTerm, 0.0);
 
     const double expected = (rootCircle.Location().Y() + std::sqrt(intersectionTerm)) * pitch;
-    EXPECT_NEAR(trims.nearEnd, expected, 1e-6);
-    EXPECT_NEAR(trims.farEnd, expected, 1e-6);
+    EXPECT_NEAR(nearEnd, expected, 1e-6);
+    EXPECT_NEAR(farEnd, expected, 1e-6);
     EXPECT_NEAR(expected, 0.0558318, 1e-6);
 }
 
@@ -570,14 +582,20 @@ TEST_F(ThreadTest, ThreadEndTrimsSupportTaperedIntersectionLines)
     const auto upperProfileX = [](double phase) {
         return -0.75 + 0.75 * (0.999 - phase) / (0.999 - 0.5625);
     };
-    const auto trims = PartDesign::ThreadUtils::calculateThreadEndTrims(
+    double nearEnd = 0.0;
+    double farEnd = 0.0;
+    PartDesign::ThreadUtils::calculateThreadEndTrims(
         getProfileWire(profile),
         pitch,
-        {lowerProfileX(nearPhase) - slope * nearPhase, slope},
-        {upperProfileX(farPhase) - slope * farPhase, slope}
+        lowerProfileX(nearPhase) - slope * nearPhase,
+        slope,
+        upperProfileX(farPhase) - slope * farPhase,
+        slope,
+        nearEnd,
+        farEnd
     );
-    EXPECT_NEAR(trims.nearEnd, nearPhase * pitch, 1e-9);
-    EXPECT_NEAR(trims.farEnd, (1.0 - farPhase) * pitch, 1e-9);
+    EXPECT_NEAR(nearEnd, nearPhase * pitch, 1e-9);
+    EXPECT_NEAR(farEnd, (1.0 - farPhase) * pitch, 1e-9);
 }
 
 TEST_F(ThreadTest, ThreadExtentDimensionAndThroughAllRespectStartPlane)

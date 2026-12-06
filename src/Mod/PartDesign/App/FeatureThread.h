@@ -105,10 +105,7 @@ public:
     /// Throws when the selected geometry or length specification is invalid.
     ThreadExtent resolveThreadExtent();
 
-    Base::Vector3d guessNormalDirection() const;
-    std::vector<gp_Pnt> getThreadLocations() const;
     double getThreadPitch() const;
-    std::optional<gp_Pnt> getThreadOrigin() const;
     std::optional<gp_Dir> getThreadNormal() const;
     const Part::TopoShape& getReducedBasePreviewShape() const;
 
@@ -120,13 +117,6 @@ public:
     bool isThreadTruncated() const;
     CustomThreadValues getCustomThreadValues() const;
 
-    enum class FaceKind
-    {
-        None,
-        Cylinder,
-        Cone
-    };
-    FaceKind getLateralFaceKind() const;
     bool threadTypeMatchesFace(int threadType) const;
 
 protected:
@@ -135,13 +125,11 @@ protected:
     void updatePreviewShape() override;
 
 private:
-    void updateThreadTypeEnums();
     void updateThreadDesignation();
     void updateThreadClasses();
     void updateThreadSeries();
     void updateThreadSizePitches();
-    void updateCustomPropertyStatus();
-    void updateTruncationStatus(bool applyDefault);
+    void updateProperties();
     void roundCustomThreadSize();
     void syncThreadTypeName();
     void seedCustomThreadValues();
@@ -149,13 +137,13 @@ private:
     double computeClearance(double pitch) const;
     ThreadExtent resolveThreadExtent(
         const Part::TopoShape& base,
-        double* faceHeight = nullptr,
-        double* startOffset = nullptr
+        double& faceHeight,
+        double& startOffset
     );
+    static constexpr double supportDiameterTolerance = 0.001;
     ThreadManager threadManager;
     ThreadUtils threadUtils {&threadManager};
     Part::TopoShape reducedBasePreviewShape;
-    std::string truncationStandard;
 };
 
 }  // namespace PartDesign
