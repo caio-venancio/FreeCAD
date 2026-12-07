@@ -72,7 +72,11 @@ public:
         const App::PropertyLinkSub& startPlane
     );
 
-    gp_Pnt getThreadStartPoint(const App::PropertyLinkSub& lateralFace, const gp_Dir& zDir) const;
+    gp_Pnt getPointFromFace(
+        const App::PropertyLinkSub& lateralFace,
+        const gp_Dir& zDir,
+        bool atEnd
+    ) const;
     /// Major/minor diameters are measured at startPoint; length follows the face axis.
     Part::TopoShape reduceExternalThreadBase(
         Part::TopoShape base,
@@ -82,8 +86,6 @@ public:
         double length,
         const gp_Pnt& startPoint
     );
-    gp_Pnt getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& line);
-    std::vector<gp_Pnt> findLineCurveIntersections(const gp_Lin& line, const BRepAdaptor_Curve& curve);
     static void calculateThreadEndTrims(
         const TopoDS_Wire& normalizedProfile,
         double pitch,
@@ -99,7 +101,6 @@ public:
         double supportDiameter,
         bool referenceAtStart = false
     ) const;
-    double getThroughAllLength(TopoShape base) const;
     double getUpToGeometryLength(
         const App::PropertyLinkSub& upToGeometry,
         const App::PropertyLinkSub& lateralFace,
@@ -111,12 +112,6 @@ public:
         Part::TopoShape base,
         double majorRadius
     );
-    gp_Pnt getThreadEndPoint(
-        const App::PropertyLinkSub& lateralFace,
-        const App::PropertyLinkSub& upToGeometry,
-        const gp_Pnt& startPoint
-    );
-    gp_Pnt getThreadFarPoint(const App::PropertyLinkSub& lateralFace, const gp_Dir& zDir) const;
     /// Signed semi-angle in radians relative to the lateral face axis; zero for cylinders.
     double getConicalAngle(const App::PropertyLinkSub& lateralFace);
     static const char* DepthTypeEnums[];
@@ -124,7 +119,6 @@ public:
 
     static const char* ThreadClass_None_Enums[];
 
-    double getCylinderDiameter(const TopoDS_Face& face);
     double getLateralFaceDiameter(
         const App::PropertyLinkSub& lateralFace,
         const App::PropertyLinkSub& startPlane
@@ -138,7 +132,7 @@ public:
         double pitch
     ) const;
 private:
-    std::optional<Part::TopoShape> prepareThreadProfile(
+    Part::TopoShape prepareThreadProfile(
         const ThreadParameters& params,
         double majorRadius,
         const gp_Ax2& axis
@@ -157,6 +151,13 @@ private:
         const gp_Vec& zDir
     ) const;
     void rotateToNormal(const gp_Dir& helixAxis, const gp_Dir& normalAxis, TopoDS_Shape& helixShape) const;
+    gp_Pnt getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& line);
+    std::vector<gp_Pnt> findLineCurveIntersections(const gp_Lin& line, const BRepAdaptor_Curve& curve);
+    gp_Pnt findAxisIntersection(
+        const TopoDS_Shape& shape,
+        const gp_Ax1& axis,
+        bool forwardFromOrigin
+    );
     static TopoDS_Face getSelectedFace(const App::PropertyLinkSub& faceProp);
     static TopoDS_Shape getSelectedSubShape(const App::PropertyLinkSub& prop);
 

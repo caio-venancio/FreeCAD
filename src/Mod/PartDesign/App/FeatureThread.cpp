@@ -298,10 +298,10 @@ Thread::ThreadExtent Thread::resolveThreadExtent(
 {
     const gp_Dir direction(threadUtils.getThreadZAxis(LateralFace));
     const gp_Pnt origin = threadUtils.getThreadStartPoint(LateralFace, StartPlane);
-    const gp_Pnt nearPoint = threadUtils.getThreadStartPoint(LateralFace, direction);
-    const gp_Pnt farPoint = threadUtils.getThreadFarPoint(LateralFace, direction);
-    const double cylinderHeight = nearPoint.Distance(farPoint);
-    const double projStart = gp_Vec(nearPoint, origin).Dot(gp_Vec(direction));
+    const gp_Pnt faceStart = threadUtils.getPointFromFace(LateralFace, direction, false);
+    const gp_Pnt faceEnd = threadUtils.getPointFromFace(LateralFace, direction, true);
+    const double cylinderHeight = faceStart.Distance(faceEnd);
+    const double projStart = gp_Vec(faceStart, origin).Dot(gp_Vec(direction));
 
     faceHeight = cylinderHeight;
     startOffset = projStart;
@@ -334,7 +334,7 @@ Thread::ThreadExtent Thread::resolveThreadExtent(
     }
     else if (method == "ThroughAll") {
         length = threadUtils.isConicalFace(LateralFace)
-            ? gp_Vec(origin, farPoint).Dot(gp_Vec(direction))
+            ? gp_Vec(origin, faceEnd).Dot(gp_Vec(direction))
             : cylinderHeight;
     }
     else if (method == "UpToGeometry") {
@@ -494,7 +494,7 @@ try {
         const gp_Vec xDir = threadUtils.computePerpendicular(zDir);
 
         const gp_Dir axisDir(zDir);
-        const gp_Pnt nearPoint = threadUtils.getThreadStartPoint(LateralFace, axisDir);
+        const gp_Pnt faceStart = threadUtils.getPointFromFace(LateralFace, axisDir, false);
 
         if (projStart < -Precision::Confusion()) {
             return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
@@ -609,7 +609,7 @@ try {
                 zDirUnit * (usefulThreadLength + params.farTrim)
             );
 
-            const double projBottom = gp_Vec(nearPoint, bottomPoint).Dot(gp_Vec(axisDir));
+            const double projBottom = gp_Vec(faceStart, bottomPoint).Dot(gp_Vec(axisDir));
 
             if (projBottom
                 > cylinderHeight - selectedPitch + params.farTrim + Precision::Confusion()) {
