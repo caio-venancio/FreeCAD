@@ -53,22 +53,24 @@
 
 using namespace PartDesign;
 
+static constexpr const char* ansiPipeIds[] = {"NPT", "NPSC", "NPTR", "NPSM", "NPSL"};
+
+static constexpr const char* seriesGroups[][4] = {
+    {"ISOMetricProfile", "ISOMetricFineProfile", nullptr},
+    {"UNC", "UNF", "UNEF", nullptr},
+    {"BSW", "BSF", "WhitS", nullptr},
+};
+
 ThreadManager::ThreadManager()
 {
     emptyDefinition.pitchSelectable = false;
     emptyDefinition.allowsLeftHand = false;
 }
 
-const std::vector<std::string>& ThreadManager::ansiPipeThreadIds()
-{
-    static const std::vector<std::string> ids {"NPT", "NPSC", "NPTR", "NPSM", "NPSL"};
-    return ids;
-}
-
 bool ThreadManager::isAnsiPipeThread(const std::string& threadType)
 {
-    const auto& ids = ansiPipeThreadIds();
-    return std::find(ids.begin(), ids.end(), threadType) != ids.end();
+    return std::find(std::begin(ansiPipeIds), std::end(ansiPipeIds), threadType)
+        != std::end(ansiPipeIds);
 }
 
 bool ThreadManager::isUnifiedThread(const std::string& threadType, bool includeRType)
@@ -78,37 +80,6 @@ bool ThreadManager::isUnifiedThread(const std::string& threadType, bool includeR
     }
     return includeRType
         && (threadType == "UNRC" || threadType == "UNRF" || threadType == "UNREF");
-}
-
-bool ThreadManager::usesNominalSizeLabels(const std::string& threadType)
-{
-    return isUnifiedThread(threadType) || isAnsiPipeThread(threadType)
-        || isWhitworthThread(threadType);
-}
-
-const std::vector<std::string>* ThreadManager::findThreadGroupIds(
-    const std::string& id,
-    bool pitchSeries
-)
-{
-    struct ThreadTypeGroup
-    {
-        std::vector<std::string> ids;
-        bool pitchSeries;
-    };
-    static const std::vector<ThreadTypeGroup> groups {
-        {ansiPipeThreadIds(), false},
-        {{"ISOMetricProfile", "ISOMetricFineProfile"}, true},
-        {{"UNC", "UNF", "UNEF"}, true},
-        {{"BSW", "BSF", "WhitS"}, true},
-    };
-    for (const auto& group : groups) {
-        if (group.pitchSeries == pitchSeries
-            && std::find(group.ids.begin(), group.ids.end(), id) != group.ids.end()) {
-            return &group.ids;
-        }
-    }
-    return nullptr;
 }
 
 const ThreadDefinition& ThreadManager::checkedThreadDefinition(int threadType) const
@@ -196,18 +167,6 @@ std::string ThreadManager::formatMixedFraction(double inches)
     return whole > 0 ? std::to_string(whole) + " " + fraction : fraction;
 }
 
-double ThreadManager::fractionalSizeStep(double inches)
-{
-    constexpr double tolerance = 1e-9;
-    if (inches <= 1.5 + tolerance) {
-        return 1.0 / 32.0;
-    }
-    if (inches <= 6.0 + tolerance) {
-        return 1.0 / 16.0;
-    }
-    return 1.0 / 8.0;
-}
-
 double ThreadManager::parseThreadValue(const std::string& value)
 {
     try {
@@ -223,57 +182,6 @@ double ThreadManager::parseThreadValue(const std::string& value)
     throw Base::ValueError(
         QT_TRANSLATE_NOOP("Exception", "Thread error: Invalid numeric value in thread definition")
     );
-}
-
-void ThreadManager::readVarSetString(App::VarSet* varset, const char* name, std::string& target)
-{
-    auto* prop = varset->getPropertyByName(name);
-    if (!prop) {
-        return;
-    }
-    if (auto* stringProp = dynamic_cast<App::PropertyString*>(prop)) {
-        target = stringProp->getValue();
-    }
-    else {
-        Base::Console().log("Property '%s' found in VarSet but is not string. Ignoring it.\n", name);
-    }
-}
-
-void ThreadManager::readVarSetBool(App::VarSet* varset, const char* name, bool& target)
-{
-    auto* prop = varset->getPropertyByName(name);
-    if (!prop) {
-        return;
-    }
-    if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-        target = boolProp->getValue();
-    }
-    else {
-        Base::Console().log("Property '%s' found in VarSet but is not bool. Ignoring it.\n", name);
-    }
-}
-
-void ThreadManager::readVarSetUnit(
-    App::VarSet* varset,
-    const std::string& definitionId,
-    const char* name,
-    std::string& target,
-    const std::vector<std::string>& allowed
-)
-{
-    std::string unit = target;
-    readVarSetString(varset, name, unit);
-    if (std::find(allowed.begin(), allowed.end(), unit) == allowed.end()) {
-        Base::Console().warning(
-            "Thread definition '%s': property '%s' has unsupported value '%s'. Using '%s'.\n",
-            definitionId.c_str(),
-            name,
-            unit.c_str(),
-            target.c_str()
-        );
-        return;
-    }
-    target = unit;
 }
 
 std::string ThreadManager::sanitizeSpreadsheetText(std::string text, bool lower)
@@ -364,29 +272,6 @@ const char* ThreadManager::ThreadTypeEnums[] = {
     nullptr
 };
 
-const char* ThreadManager::ThreadTypeNameEnums[] = {
-    "None",
-    "ISO metric regular",
-    "ISO metric fine",
-    "UTS coarse",
-    "UTS fine",
-    "UTS extra fine",
-    "ANSI pipes",
-    "ISO/BSP pipes",
-    "BSW whitworth",
-    "BSF whitworth fine",
-    "ISO tyre valves",
-    nullptr
-};
-
-int ThreadManager::threadTypeFromId(const std::string& id)
-{
-    const auto begin = std::begin(ThreadManager::ThreadTypeEnums);
-    const auto end = std::end(ThreadManager::ThreadTypeEnums) - 1;
-    const auto found = std::find(begin, end, id);
-    return found == end ? 0 : static_cast<int>(found - begin);
-}
-
 std::vector<std::string> ThreadManager::getThreadTypeEnums() const
 {
     std::vector<std::string> result;
@@ -433,7 +318,8 @@ std::vector<std::string> ThreadManager::getThreadDiameterLabels(const int thread
 {
     const auto& definition = checkedThreadDefinition(threadType);
     const std::vector<double> diameters = getThreadDiameterValues(definition);
-    const bool nominalLabels = usesNominalSizeLabels(definition.id);
+    const bool nominalLabels = isUnifiedThread(definition.id) || isAnsiPipeThread(definition.id)
+        || isWhitworthThread(definition.id);
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
 
     std::vector<std::string> labels;
@@ -457,32 +343,6 @@ std::vector<std::string> ThreadManager::getThreadDiameterLabels(const int thread
         labels.push_back(std::move(label));
     }
     return labels;
-}
-
-
-std::vector<std::string> ThreadManager::getThreadMinorDiameters(const int threadType)
-{
-    const auto& definition = checkedThreadDefinition(threadType);
-    std::set<double> uniqueMinorDiameters;
-    const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
-    for (size_t row = 0; row < rowCount; ++row) {
-        uniqueMinorDiameters.insert(getMinorDiameterForRow(definition, row, false));
-    }
-
-    if (uniqueMinorDiameters.empty()) {
-        return {"6.0 mm"};
-    }
-
-    std::vector<std::string> designations;
-    designations.reserve(uniqueMinorDiameters.size());
-
-    for (double diameter : uniqueMinorDiameters) {
-        std::ostringstream oss;
-        oss << std::noshowpoint << diameter << " mm";
-        designations.push_back(oss.str());
-    }
-
-    return designations;
 }
 
 std::optional<double> ThreadManager::estimateKnownMinorDiameter(
@@ -641,7 +501,7 @@ double ThreadManager::computeMinorDiameter(
 
     if (!minorDiameter) {
         const ThreadDefinition::Profile* profile
-            = ThreadManager::selectThreadProfile(definition, !preferExternalProfile, false);
+            = selectThreadProfile(definition, !preferExternalProfile, false);
 
         if (!profile) {
             throw Base::ValueError(
@@ -828,29 +688,21 @@ double ThreadManager::getThreadPitch(
     const CustomThreadValues& custom
 ) const
 {
+    double pitch = 0.0;
     if (custom.pitch) {
-        if (!std::isfinite(*custom.pitch) || *custom.pitch <= 0.0) {
-            throw Base::ValueError(QT_TRANSLATE_NOOP(
-                "Exception",
-                "Thread error: Thread pitch must be finite and greater than zero"
-            ));
+        pitch = *custom.pitch;
+    }
+    else {
+        const auto rows = getThreadPitchRows(threadType, threadDiameter, series);
+        if (!rows.empty() || threadPitch != 0) {
+            if (threadPitch < 0 || static_cast<size_t>(threadPitch) >= rows.size()) {
+                return 0.0;
+            }
+            pitch = rows[threadPitch].first;
         }
-        return *custom.pitch;
     }
 
-    const auto rows = getThreadPitchRows(threadType, threadDiameter, series);
-    if (rows.empty() && threadPitch == 0) {
-        throw Base::ValueError(QT_TRANSLATE_NOOP(
-            "Exception",
-            "Thread error: Thread pitch must be finite and greater than zero"
-        ));
-    }
-    if (threadPitch < 0 || static_cast<size_t>(threadPitch) >= rows.size()) {
-        return 0.0;
-    }
-
-    const double pitch = rows[threadPitch].first;
-    if (pitch <= 0.0) {
+    if (!std::isfinite(pitch) || pitch <= 0.0) {
         throw Base::ValueError(QT_TRANSLATE_NOOP(
             "Exception",
             "Thread error: Thread pitch must be finite and greater than zero"
@@ -981,7 +833,14 @@ double ThreadManager::roundCustomThreadSize(const int threadType, const double s
         return size;
     }
     const double inches = size / 25.4;
-    const double step = fractionalSizeStep(inches);
+    constexpr double tolerance = 1e-9;
+    double step = 1.0 / 8.0;
+    if (inches <= 1.5 + tolerance) {
+        step = 1.0 / 32.0;
+    }
+    else if (inches <= 6.0 + tolerance) {
+        step = 1.0 / 16.0;
+    }
     const double rounded = std::round(inches / step) * step;
     return rounded > 0.0 ? rounded * 25.4 : step * 25.4;
 }
@@ -989,13 +848,12 @@ double ThreadManager::roundCustomThreadSize(const int threadType, const double s
 std::vector<int> ThreadManager::getThreadTypeGroupMembers(const int threadType) const
 {
     const auto& definition = checkedThreadDefinition(threadType);
-    const std::vector<std::string>* groupIds = findThreadGroupIds(definition.id, false);
-    if (!groupIds) {
+    if (!isAnsiPipeThread(definition.id)) {
         return {};
     }
 
     std::vector<int> members;
-    for (const auto& id : *groupIds) {
+    for (const char* id : ansiPipeIds) {
         const int index = findDefinitionIndex(id);
         if (index >= 0) {
             members.push_back(index);
@@ -1010,13 +868,29 @@ std::vector<int> ThreadManager::getThreadSeriesGroupMembers(const int threadType
     const int rTypeBase = findRelatedType(threadType, RelationType::RType, true);
     const int decimalBase = findRelatedType(threadType, RelationType::Decimal, true);
     const int baseType = rTypeBase >= 0 ? rTypeBase : decimalBase >= 0 ? decimalBase : threadType;
-    const std::vector<std::string>* groupIds = findThreadGroupIds(definitions[baseType].id, true);
-    if (!groupIds) {
+    const std::string& baseId = definitions[baseType].id;
+
+    int groupIndex = -1;
+    for (size_t i = 0; i < std::size(seriesGroups); ++i) {
+        for (const char* id : seriesGroups[i]) {
+            if (id && baseId == id) {
+                groupIndex = static_cast<int>(i);
+                break;
+            }
+        }
+        if (groupIndex >= 0) {
+            break;
+        }
+    }
+    if (groupIndex < 0) {
         return {};
     }
 
     std::vector<int> members;
-    for (const auto& id : *groupIds) {
+    for (const char* id : seriesGroups[groupIndex]) {
+        if (!id) {
+            continue;
+        }
         int member = findDefinitionIndex(id);
         if (member < 0) {
             continue;
@@ -1043,7 +917,7 @@ std::string ThreadManager::getThreadDesignations(
     const bool isLeftHanded,
     const std::string& threadClass,
     const bool truncated
-)
+) const
 {
     std::string designation = buildThreadDesignation(selection, isLeftHanded, threadClass);
     if (truncated && designation != "---" && selection.definition
@@ -1058,7 +932,7 @@ std::string ThreadManager::buildThreadDesignation(
     const ResolvedThreadSelection& selection,
     const bool isLeftHanded,
     const std::string& threadClass
-)
+) const
 {
     if (!selection.definition) {
         return "---";
@@ -1117,7 +991,7 @@ std::string ThreadManager::buildThreadDesignation(
         return "G " + size + (hasClass ? " " + threadClass : std::string()) + handSuffix;
     }
 
-    if (ThreadManager::isWhitworthThread(id)) {
+    if (isWhitworthThread(id)) {
         const bool selectedSeries = id == "WhitS" || id == "WhitSDecimal";
         const std::string whitworthCode = selectedSeries && !isCustom ? "Whit S" : seriesCode;
         bool hasDecimal = false;
@@ -1168,7 +1042,7 @@ double ThreadManager::getThreadClassClearance(
     return 0.0;
 }
 
-int ThreadManager::findNearestThreadSize(const int threadType, const double diameter)
+int ThreadManager::findNearestThreadSize(const int threadType, const double diameter) const
 {
     const std::vector<double> threadDiameters = getThreadDiameterValues(threadType);
 
@@ -1325,8 +1199,8 @@ void ThreadManager::readThreadDefinitions()
         }
     }
 
-    const auto begin = std::begin(ThreadManager::ThreadTypeEnums);
-    const auto end = std::end(ThreadManager::ThreadTypeEnums) - 1;
+    const auto begin = std::begin(ThreadTypeEnums);
+    const auto end = std::end(ThreadTypeEnums) - 1;
     std::stable_sort(
         definitions.begin(),
         definitions.end(),
@@ -1367,8 +1241,6 @@ std::optional<ThreadDefinition> ThreadManager::readThreadDefinition(
         throw Base::RuntimeError("Unable to open thread definition.");
     }
 
-    auto* currentDoc = App::GetApplication().getActiveDocument();
-
     try {
         auto definition = readThreadDocument(doc, file.filePath());
 
@@ -1404,7 +1276,7 @@ std::optional<ThreadDefinition> ThreadManager::readThreadDocument(
         return std::nullopt;
     }
 
-    auto metadata = ThreadManager::findMetadata(doc);
+    auto metadata = findMetadata(doc);
 
     if (!metadata) {
         return std::nullopt;
@@ -1412,9 +1284,9 @@ std::optional<ThreadDefinition> ThreadManager::readThreadDocument(
 
     ThreadDefinition definition = *metadata;
 
-    ThreadManager::findThreadProfiles(doc, definition, source);
+    findThreadProfiles(doc, definition, source);
 
-    ThreadManager::findSpreadsheets(doc, definition);
+    findSpreadsheets(doc, definition);
 
     return definition;
 }
@@ -1461,196 +1333,96 @@ ThreadDefinition::Profile ThreadManager::readThreadProfile(
     using Profile = ThreadDefinition::Profile;
     using ProfileStatus = ThreadDefinition::ProfileStatus;
 
+    Profile result;
+
     auto* object = doc->getObject(objectName);
     if (!object) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Missing,
-            std::string("Object '") + objectName + "' was not found"
-        };
+        result.error = std::string("Object '") + objectName + "' was not found";
+        return result;
     }
+
+    result.status = ProfileStatus::Invalid;
 
     auto* sketch = dynamic_cast<Part::Part2DObject*>(object);
     if (!sketch) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' is not a 2D sketch object"
-        };
+        result.error = std::string("Object '") + objectName + "' is not a 2D sketch object";
+        return result;
     }
 
     if (sketch->isError()) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' failed to recompute"
-        };
+        result.error = std::string("Object '") + objectName + "' failed to recompute";
+        return result;
     }
 
     if (!sketch->Placement.getValue().isIdentity(Precision::Confusion())) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' must be placed on the XY plane"
-        };
+        result.error = std::string("Object '") + objectName + "' must be placed on the XY plane";
+        return result;
     }
 
     Part::TopoShape shape = sketch->Shape.getShape();
     if (shape.isNull()) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' has no profile geometry"
-        };
+        result.error = std::string("Object '") + objectName + "' has no profile geometry";
+        return result;
     }
 
     if (shape.shapeType() != TopAbs_WIRE) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName
-                + "' must contain exactly one connected wire without loose geometry"
-        };
+        result.error = std::string("Object '") + objectName
+            + "' must contain exactly one connected wire without loose geometry";
+        return result;
     }
 
     if (!shape.isValid()) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' contains invalid geometry"
-        };
+        result.error = std::string("Object '") + objectName + "' contains invalid geometry";
+        return result;
     }
 
     if (!shape.isClosed()) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' must be a closed wire"
-        };
+        result.error = std::string("Object '") + objectName + "' must be a closed wire";
+        return result;
     }
 
     const Base::BoundBox3d bounds = shape.getBoundBoxOptimal();
     const double tolerance = Precision::Confusion();
     if (bounds.MinZ < -tolerance || bounds.MaxZ > tolerance) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' must be planar in XY"
-        };
+        result.error = std::string("Object '") + objectName + "' must be planar in XY";
+        return result;
     }
 
     if (bounds.MinY < -tolerance || bounds.MaxY > 1.0 + tolerance) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName
-                + "' must use normalized axial coordinates in the range 0..1"
-        };
+        result.error = std::string("Object '") + objectName
+            + "' must use normalized axial coordinates in the range 0..1";
+        return result;
     }
 
     if (truncatedCrest) {
         if (bounds.MaxX > tolerance) {
-            return {
-                {},
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                ProfileStatus::Invalid,
-                std::string("Object '") + objectName
-                    + "' must not reach beyond X = 0 at the major-radius reference"
-            };
+            result.error = std::string("Object '") + objectName
+                + "' must not reach beyond X = 0 at the major-radius reference";
+            return result;
         }
     }
     else if (bounds.MinX > tolerance || bounds.MaxX < -tolerance) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' must reach X = 0 at the major-radius reference"
-        };
+        result.error = std::string("Object '") + objectName
+            + "' must reach X = 0 at the major-radius reference";
+        return result;
     }
 
     if (bounds.LengthX() <= tolerance || bounds.LengthY() <= tolerance) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' has a degenerate profile"
-        };
+        result.error = std::string("Object '") + objectName + "' has a degenerate profile";
+        return result;
     }
 
     const TopoDS_Wire wire = TopoDS::Wire(shape.getShape());
     if (getSignedProfileArea(wire) <= tolerance * tolerance) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName
-                + "' must be oriented counter-clockwise in the XY plane"
-        };
+        result.error = std::string("Object '") + objectName
+            + "' must be oriented counter-clockwise in the XY plane";
+        return result;
     }
 
     BRepBuilderAPI_Copy copy(wire, Standard_True, Standard_False);
     if (!copy.IsDone() || copy.Shape().IsNull()) {
-        return {
-            {},
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            ProfileStatus::Invalid,
-            std::string("Object '") + objectName + "' could not be copied"
-        };
+        result.error = std::string("Object '") + objectName + "' could not be copied";
+        return result;
     }
 
     return {
@@ -1672,11 +1444,11 @@ void ThreadManager::findThreadProfiles(
 {
     if (!doc) {
         definition.profile.status = ThreadDefinition::ProfileStatus::Invalid;
-        definition.profile.diagnostic = "Document is null";
+        definition.profile.error = "Document is null";
         Base::Console().warning(
             "Thread definition '%s': %s. Using the legacy profile.\n",
             source.c_str(),
-            definition.profile.diagnostic.c_str()
+            definition.profile.error.c_str()
         );
         return;
     }
@@ -1688,7 +1460,7 @@ void ThreadManager::findThreadProfiles(
         Base::Console().warning(
             "Thread definition '%s': %s. Using the legacy profile.\n",
             source.c_str(),
-            definition.profile.diagnostic.c_str()
+            definition.profile.error.c_str()
         );
     }
 
@@ -1697,7 +1469,7 @@ void ThreadManager::findThreadProfiles(
         Base::Console().warning(
             "Thread definition '%s': %s. The common profile will be used for external threads.\n",
             source.c_str(),
-            definition.externalProfile.diagnostic.c_str()
+            definition.externalProfile.error.c_str()
         );
     }
 
@@ -1707,11 +1479,31 @@ void ThreadManager::findThreadProfiles(
         Base::Console().warning(
             "Thread definition '%s': %s. Truncated threads will not be offered.\n",
             source.c_str(),
-            definition.truncatedProfile.diagnostic.c_str()
+            definition.truncatedProfile.error.c_str()
         );
     }
 }
 
+
+template<typename PropType, typename ValueType>
+static bool readVarSetValue(
+    App::VarSet* varset,
+    const char* name,
+    ValueType& target,
+    const char* typeName
+)
+{
+    auto* prop = varset->getPropertyByName(name);
+    if (!prop) {
+        return false;
+    }
+    if (auto* typedProp = dynamic_cast<PropType*>(prop)) {
+        target = typedProp->getValue();
+        return true;
+    }
+    Base::Console().log("Property '%s' found in VarSet but is not %s. Ignoring it.\n", name, typeName);
+    return false;
+}
 
 std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
 {
@@ -1773,94 +1565,53 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         return std::nullopt;
     }
 
-    if (auto* prop = varset->getPropertyByName("PitchSelectable")) {
-        if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-            definition.pitchSelectable = boolProp->getValue();
+    readVarSetValue<App::PropertyBool>(varset, "PitchSelectable", definition.pitchSelectable, "bool");
+    readVarSetValue<App::PropertyBool>(varset, "LeftHand", definition.allowsLeftHand, "bool");
+    readVarSetValue<App::PropertyBool>(varset, "Conical", definition.isConical, "bool");
+    readVarSetValue<App::PropertyBool>(varset, "InternalOnly", definition.isInternalOnly, "bool");
+    readVarSetValue<App::PropertyBool>(varset, "ExternalOnly", definition.isExternalOnly, "bool");
+    readVarSetValue<App::PropertyString>(varset, "RTypeOf", definition.rTypeOf, "string");
+    readVarSetValue<App::PropertyString>(varset, "Standard", definition.standard, "string");
+    readVarSetValue<App::PropertyBool>(varset, "CustomPitch", definition.customPitch, "bool");
+    readVarSetValue<App::PropertyBool>(varset, "CustomSize", definition.customSize, "bool");
+    readVarSetValue<App::PropertyString>(
+        varset,
+        "CustomSeriesDesignation",
+        definition.customSeriesDesignation,
+        "string"
+    );
+    readVarSetValue<App::PropertyString>(varset, "DecimalOf", definition.decimalOf, "string");
+    readVarSetValue<App::PropertyBool>(varset, "SeriesFirst", definition.seriesFirst, "bool");
+    definition.hasTruncatedDefault
+        = readVarSetValue<App::PropertyBool>(varset, "Truncated", definition.truncatedDefault, "bool");
+
+    std::string pitchUnit;
+    if (readVarSetValue<App::PropertyString>(varset, "PitchUnit", pitchUnit, "string")) {
+        if (pitchUnit == "mm" || pitchUnit == "tpi") {
+            definition.pitchUnit = pitchUnit;
         }
         else {
-            Base::Console().log(
-                "Property 'PitchSelectable' found in VarSet but is not bool. Defaulting to true.\n"
+            Base::Console().warning(
+                "Thread definition '%s': property 'PitchUnit' has unsupported value '%s'. Using '%s'.\n",
+                definition.id.c_str(),
+                pitchUnit.c_str(),
+                definition.pitchUnit.c_str()
             );
         }
     }
 
-    if (auto* prop = varset->getPropertyByName("LeftHand")) {
-        if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-            definition.allowsLeftHand = boolProp->getValue();
+    std::string customSizeUnit;
+    if (readVarSetValue<App::PropertyString>(varset, "CustomSizeUnit", customSizeUnit, "string")) {
+        if (customSizeUnit == "mm" || customSizeUnit == "in") {
+            definition.customSizeUnit = customSizeUnit;
         }
         else {
-            Base::Console().log(
-                "Property 'LeftHand' found in VarSet but is not bool. Defaulting to true.\n"
+            Base::Console().warning(
+                "Thread definition '%s': property 'CustomSizeUnit' has unsupported value '%s'. Using '%s'.\n",
+                definition.id.c_str(),
+                customSizeUnit.c_str(),
+                definition.customSizeUnit.c_str()
             );
-        }
-    }
-
-    auto* propIsConical = varset->getPropertyByName("Conical");
-    if (propIsConical) {
-        auto* isConicalProp = dynamic_cast<App::PropertyBool*>(propIsConical);
-        if (isConicalProp) {
-            definition.isConical = isConicalProp->getValue();
-        }
-        else {
-            Base::Console().log(
-                "Property 'isConical' found in VarSet but is not bool. Defaulting to false.\n"
-            );
-            definition.isConical = false;
-        }
-    }
-    else {
-        definition.isConical = false;
-    }
-
-    auto* propInternalOnly = varset->getPropertyByName("InternalOnly");
-    if (propInternalOnly) {
-        auto* internalOnlyProp = dynamic_cast<App::PropertyBool*>(propInternalOnly);
-        if (internalOnlyProp) {
-            definition.isInternalOnly = internalOnlyProp->getValue();
-        }
-        else {
-            Base::Console().log(
-                "Property 'InternalOnly' found in VarSet but is not bool. Defaulting to false.\n"
-            );
-        }
-    }
-
-    if (auto* prop = varset->getPropertyByName("ExternalOnly")) {
-        if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-            definition.isExternalOnly = boolProp->getValue();
-        }
-        else {
-            Base::Console().log(
-                "Property 'ExternalOnly' found in VarSet but is not bool. Defaulting to false.\n"
-            );
-        }
-    }
-
-    if (auto* prop = varset->getPropertyByName("RTypeOf")) {
-        if (auto* stringProp = dynamic_cast<App::PropertyString*>(prop)) {
-            definition.rTypeOf = stringProp->getValue();
-        }
-        else {
-            Base::Console().log("Property 'RTypeOf' found in VarSet but is not string. Ignoring it.\n");
-        }
-    }
-
-    readVarSetString(varset, "Standard", definition.standard);
-    readVarSetBool(varset, "CustomPitch", definition.customPitch);
-    readVarSetUnit(varset, definition.id, "PitchUnit", definition.pitchUnit, {"mm", "tpi"});
-    readVarSetBool(varset, "CustomSize", definition.customSize);
-    readVarSetUnit(varset, definition.id, "CustomSizeUnit", definition.customSizeUnit, {"mm", "in"});
-    readVarSetString(varset, "CustomSeriesDesignation", definition.customSeriesDesignation);
-    readVarSetString(varset, "DecimalOf", definition.decimalOf);
-    readVarSetBool(varset, "SeriesFirst", definition.seriesFirst);
-
-    if (auto* prop = varset->getPropertyByName("Truncated")) {
-        if (auto* boolProp = dynamic_cast<App::PropertyBool*>(prop)) {
-            definition.hasTruncatedDefault = true;
-            definition.truncatedDefault = boolProp->getValue();
-        }
-        else {
-            Base::Console().log("Property 'Truncated' found in VarSet but is not bool. Ignoring it.\n");
         }
     }
 

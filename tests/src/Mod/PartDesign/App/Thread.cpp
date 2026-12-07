@@ -428,10 +428,10 @@ TEST_F(ThreadTest, ThreadProfileLoaderCopiesValidNormalizedProfile)
     PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
-    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.diagnostic;
+    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.error;
     ASSERT_FALSE(definition.profile.wire.isNull());
     EXPECT_EQ(definition.externalProfile.status, Status::Missing);
-    EXPECT_TRUE(definition.externalProfile.diagnostic.find("was not found") != std::string::npos);
+    EXPECT_TRUE(definition.externalProfile.error.find("was not found") != std::string::npos);
     EXPECT_NEAR(definition.profile.minX, -0.75, 1e-9);
     EXPECT_NEAR(definition.profile.maxX, 0.0, 1e-9);
     EXPECT_NEAR(definition.profile.minY, 0.001, 1e-9);
@@ -463,9 +463,9 @@ TEST_F(ThreadTest, ThreadProfileLoaderReadsOptionalExternalProfile)
     PartDesign::ThreadManager::findThreadProfiles(getDocument(), definition, "profile-test");
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
-    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.diagnostic;
+    ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.error;
     ASSERT_EQ(definition.externalProfile.status, Status::Valid)
-        << definition.externalProfile.diagnostic;
+        << definition.externalProfile.error;
     ASSERT_FALSE(definition.externalProfile.wire.isNull());
     EXPECT_NEAR(definition.externalProfile.minX, -0.8, 1e-9);
 }
@@ -489,7 +489,7 @@ TEST_F(ThreadTest, ThreadProfileLoaderRejectsOpenProfile)
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
     EXPECT_EQ(definition.profile.status, Status::Invalid);
     EXPECT_TRUE(definition.profile.wire.isNull());
-    EXPECT_TRUE(definition.profile.diagnostic.find("closed wire") != std::string::npos);
+    EXPECT_TRUE(definition.profile.error.find("closed wire") != std::string::npos);
 }
 
 TEST_F(ThreadTest, ThreadEndTrimsFollowMetricProfileSupportIntersection)

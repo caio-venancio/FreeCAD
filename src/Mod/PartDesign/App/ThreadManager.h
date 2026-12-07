@@ -64,7 +64,7 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
             double minY {0.0};
             double maxY {0.0};
             ProfileStatus status {ProfileStatus::Missing};
-            std::string diagnostic;
+            std::string error;
         };
 
         std::string id;
@@ -121,11 +121,9 @@ public:
         bool isInternalThread,
         bool truncated
     );
-    static int threadTypeFromId(const std::string& id);
 
     std::vector<double> getThreadDiameterValues(const int threadType) const;
     std::vector<std::string> getThreadDiameterLabels(const int threadType) const;
-    std::vector<std::string> getThreadMinorDiameters(const int threadType);
     double getMinorDiameter(
         const int threadType,
         const int size,
@@ -186,10 +184,9 @@ public:
         const bool isLeftHanded,
         const std::string& threadClass,
         const bool truncated = false
-    );
+    ) const;
 
     static const char* ThreadTypeEnums[];
-    static const char* ThreadTypeNameEnums[];
     static const double ThreadClass_ISOmetric_data[ThreadClass_ISOmetric_data_size_utils][2];
 
     void readThreadDefinitions();
@@ -205,7 +202,7 @@ public:
     std::vector<std::string> getThreadTypeEnums() const;
     std::vector<std::string> getThreadTypeNameEnums() const;
 
-    int findNearestThreadSize(const int threadType, const double size);
+    int findNearestThreadSize(const int threadType, const double size) const;
     ResolvedThreadSelection findNearestMinorThreadSize(
         const int threadType,
         const double diameter,
@@ -262,33 +259,17 @@ private:
         const ResolvedThreadSelection& selection,
         const bool isLeftHanded,
         const std::string& threadClass
-    );
+    ) const;
     const ThreadDefinition& checkedThreadDefinition(int threadType) const;
-    static const std::vector<std::string>& ansiPipeThreadIds();
     static bool isAnsiPipeThread(const std::string& threadType);
     static bool isUnifiedThread(const std::string& threadType, bool includeRType = true);
-    static bool usesNominalSizeLabels(const std::string& threadType);
-    static const std::vector<std::string>* findThreadGroupIds(
-        const std::string& id,
-        bool pitchSeries
-    );
     static bool designatesTruncation(const std::string& threadType);
     static std::string toLower(std::string text);
     static std::string formatNumber(double value);
     static bool isPositiveFinite(const std::optional<double>& value);
     static std::string formatThreadsPerInch(double pitch, bool isCustom);
     static std::string formatMixedFraction(double inches);
-    static double fractionalSizeStep(double inches);
     static double parseThreadValue(const std::string& value);
-    static void readVarSetString(App::VarSet* varset, const char* name, std::string& target);
-    static void readVarSetBool(App::VarSet* varset, const char* name, bool& target);
-    static void readVarSetUnit(
-        App::VarSet* varset,
-        const std::string& definitionId,
-        const char* name,
-        std::string& target,
-        const std::vector<std::string>& allowed
-    );
     static std::string sanitizeSpreadsheetText(std::string text, bool lower);
     static double getSignedProfileArea(const TopoDS_Wire& wire);
     static ThreadDefinition::Profile readThreadProfile(
