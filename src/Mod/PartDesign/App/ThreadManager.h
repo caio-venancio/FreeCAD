@@ -191,8 +191,6 @@ public:
 
     void readThreadDefinitions();
 
-    static std::optional<ThreadDefinition> findMetadata(App::Document* doc);
-    static void findSpreadsheets(App::Document* doc, ThreadDefinition& definition);
     static void findThreadProfiles(
         App::Document* doc,
         ThreadDefinition& definition,
@@ -272,6 +270,8 @@ private:
     static double parseThreadValue(const std::string& value);
     static std::string sanitizeSpreadsheetText(std::string text, bool lower);
     static double getSignedProfileArea(const TopoDS_Wire& wire);
+    static std::optional<ThreadDefinition> findMetadata(App::Document* doc);
+    static void findSpreadsheets(App::Document* doc, ThreadDefinition& definition);
     static ThreadDefinition::Profile readThreadProfile(
         App::Document* doc,
         const char* objectName,

@@ -60,10 +60,8 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
-#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
-#include <BRepAlgoAPI_Common.hxx>
 #include <TopExp_Explorer.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
@@ -73,8 +71,11 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <Precision.hxx>
 
+#include <App/Datums.h>
 #include <App/PropertyLinks.h>
 #include <App/DocumentObject.h>
+#include <Mod/Part/App/FCBRepAlgoAPI_Common.h>
+#include <Mod/Part/App/FCBRepAlgoAPI_Cut.h>
 #include <Mod/Part/App/TopoShape.h>
 #include <Mod/Part/App/TopoShapeOpCode.h>
 #include <Mod/Part/App/FaceMakerCheese.h>
@@ -83,6 +84,9 @@
 #include <Base/Console.h>
 #include <App/PropertyGeo.h>
 
+#include "DatumLine.h"
+#include "DatumPlane.h"
+#include "DatumPoint.h"
 #include "Feature.h"
 #include "ThreadUtils.h"
 
@@ -725,40 +729,12 @@ static gp_Ax1 getLateralFaceAxis(const TopoDS_Face& face)
 
 TopoDS_Face ThreadUtils::getSelectedFace(const App::PropertyLinkSub& faceProp)
 {
-    App::DocumentObject* obj = faceProp.getValue();
-    if (!obj || !obj->getNameInDocument()) {
-        return TopoDS_Face();
-    }
-
     const std::vector<std::string>& subs = faceProp.getSubValues();
     if (subs.size() != 1 || subs.front().empty()) {
         return TopoDS_Face();
     }
 
-    auto feature = dynamic_cast<Part::Feature*>(obj);
-    if (!feature) {
-        return TopoDS_Face();
-    }
-
-    const Part::TopoShape& topoShape = feature->Shape.getShape();
-
-    if (topoShape.isNull()) {
-        return TopoDS_Face();
-    }
-
-    TopoDS_Shape subShape;
-    try {
-        subShape = topoShape.getSubShape(subs.front().c_str());
-    }
-    catch (const Standard_Failure& e) {
-        Base::Console().warning("getSelectedFace: OCCT exception: %s\n", e.GetMessageString());
-        return TopoDS_Face();
-    }
-    catch (const Base::Exception& e) {
-        Base::Console().warning("getSelectedFace: %s\n", e.what());
-        return TopoDS_Face();
-    }
-
+    const TopoDS_Shape subShape = getSelectedSubShape(faceProp);
     if (subShape.IsNull() || subShape.ShapeType() != TopAbs_FACE) {
         return TopoDS_Face();
     }
@@ -949,13 +925,31 @@ gp_Vec ThreadUtils::computePerpendicular(const gp_Vec& zDir) const
     return xDir;
 }
 
-gp_Vec ThreadUtils::getThreadZAxis(const App::PropertyLinkSub& lateralFace) const
+gp_Vec ThreadUtils::getThreadZAxis(const App::PropertyLinkSub& lateralFace, bool throwOnInvalid) const
 {
-    if (lateralFace.getValue() == nullptr) {
-        throw Base::ValueError("LateralFace property is null or not assigned.");
+    if (!lateralFace.getValue()) {
+        if (throwOnInvalid) {
+            throw Base::ValueError("LateralFace property is null or not assigned.");
+        }
+        return gp_Vec(0.0, 0.0, 1.0);
     }
 
-    return gp_Vec(getLateralFaceAxis(getSelectedFace(lateralFace)).Direction());
+    const TopoDS_Face face = getSelectedFace(lateralFace);
+    if (throwOnInvalid) {
+        return gp_Vec(getLateralFaceAxis(face).Direction());
+    }
+    if (face.IsNull()) {
+        return gp_Vec(0.0, 0.0, 1.0);
+    }
+
+    BRepAdaptor_Surface surface(face);
+    if (surface.GetType() == GeomAbs_Cylinder) {
+        return gp_Vec(surface.Cylinder().Axis().Direction());
+    }
+    if (surface.GetType() == GeomAbs_Cone) {
+        return gp_Vec(surface.Cone().Axis().Direction());
+    }
+    return gp_Vec(0.0, 0.0, 1.0);
 }
 
 static std::optional<double> findProjectionLength(
@@ -1074,7 +1068,7 @@ Part::TopoShape ThreadUtils::reduceExternalThreadBase(
     const TopoDS_Shape outer = makeThreadBaseVolume(axis, majorRadius, outerEndRadius, length);
     const TopoDS_Shape inner = makeThreadBaseVolume(axis, minorRadius, innerEndRadius, length);
 
-    BRepAlgoAPI_Cut ring(outer, inner);
+    FCBRepAlgoAPI_Cut ring(outer, inner);
     ring.Build();
 
     if (!ring.IsDone() || ring.Shape().IsNull()) {
@@ -1095,30 +1089,23 @@ Part::TopoShape ThreadUtils::reduceExternalThreadBase(
 TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
 {
     App::DocumentObject* obj = prop.getValue();
-    if (!obj) {
+    if (!obj || !obj->getNameInDocument()) {
         return TopoDS_Shape();
     }
 
     const std::vector<std::string>& subs = prop.getSubValues();
-    const Base::Type typeId = obj->getTypeId();
-    const bool isPoint = typeId.isDerivedFrom(Base::Type::fromName("Part::DatumPoint"))
-        || typeId.isDerivedFrom(Base::Type::fromName("PartDesign::Point"));
-    const bool isLine = typeId.isDerivedFrom(Base::Type::fromName("Part::DatumLine"))
-        || typeId.isDerivedFrom(Base::Type::fromName("PartDesign::Line"));
-    const bool isPlane = typeId.isDerivedFrom(Base::Type::fromName("Part::DatumPlane"))
-        || typeId.isDerivedFrom(Base::Type::fromName("PartDesign::Plane"));
+    const bool isPoint = obj->isDerivedFrom<App::Point>() || obj->isDerivedFrom<PartDesign::Point>();
+    const bool isLine = obj->isDerivedFrom<App::Line>() || obj->isDerivedFrom<PartDesign::Line>();
+    const bool isPlane = obj->isDerivedFrom<App::Plane>() || obj->isDerivedFrom<PartDesign::Plane>();
 
     if (isPoint || isLine || isPlane) {
-        const App::Property* rawPlacement = obj->getPropertyByName("Placement");
-        if (!rawPlacement
-            || !rawPlacement->getTypeId().isDerivedFrom(App::PropertyPlacement::getClassTypeId())) {
+        const auto* geo = freecad_cast<const App::GeoFeature*>(obj);
+        if (!geo) {
             return TopoDS_Shape();
         }
 
-        const auto* propPlacement = static_cast<const App::PropertyPlacement*>(rawPlacement);
-        const Base::Placement trsf = propPlacement->getValue();
-        const Base::Vector3d pos = trsf.getPosition();
-        const gp_Pnt pnt(pos.x, pos.y, pos.z);
+        const Base::Placement trsf = geo->Placement.getValue();
+        const gp_Pnt pnt = Base::convertTo<gp_Pnt>(trsf.getPosition());
 
         if (isPoint) {
             BRepBuilderAPI_MakeVertex mkVertex(pnt);
@@ -1127,7 +1114,7 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
 
         Base::Vector3d dir(0, 0, 1);
         trsf.getRotation().multVec(dir, dir);
-        const gp_Dir axisDir(dir.x, dir.y, dir.z);
+        const gp_Dir axisDir = Base::convertTo<gp_Dir>(dir);
 
         if (isLine) {
             BRepBuilderAPI_MakeEdge mkEdge(gp_Lin(pnt, axisDir), -1000.0, 1000.0);
@@ -1138,7 +1125,7 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
         return mkFace.Face();
     }
 
-    auto* feature = dynamic_cast<Part::Feature*>(obj);
+    auto* feature = freecad_cast<Part::Feature*>(obj);
     if (!feature) {
         return TopoDS_Shape();
     }
@@ -1152,24 +1139,7 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
         return topoShape.getShape();
     }
 
-    TopoDS_Shape subShape;
-    try {
-        subShape = topoShape.getSubShape(subs.front().c_str());
-    }
-    catch (const Standard_Failure& e) {
-        Base::Console().warning("getSelectedSubShape: OCCT exception: %s\n", e.GetMessageString());
-        return TopoDS_Shape();
-    }
-    catch (const Base::Exception& e) {
-        Base::Console().warning("getSelectedSubShape: %s\n", e.what());
-        return TopoDS_Shape();
-    }
-
-    if (subShape.IsNull()) {
-        return TopoDS_Shape();
-    }
-
-    return subShape;
+    return topoShape.getSubShape(subs.front().c_str(), true);
 }
 
 
@@ -1355,7 +1325,7 @@ gp_Pnt ThreadUtils::getThreadStartPoint(
 {
     const gp_Dir axisDir(getThreadZAxis(lateralFace));
     const gp_Pnt axisOrigin = getPointFromFace(lateralFace, axisDir, false);
-    if (startPlane.getValue() == nullptr) {
+    if (!startPlane.getValue()) {
         return axisOrigin;
     }
 
@@ -1375,7 +1345,7 @@ double ThreadUtils::getUpToGeometryLength(
 {
     const gp_Dir axisDir(getThreadZAxis(lateralFace));
     const gp_Pnt startPoint = getThreadStartPoint(lateralFace, startPlane);
-    const TopoDS_Shape shape = upToGeometry.getValue() != nullptr
+    const TopoDS_Shape shape = upToGeometry.getValue()
         ? getSelectedSubShape(upToGeometry)
         : TopoDS_Shape();
     const gp_Pnt endPoint = shape.IsNull()
@@ -1430,7 +1400,7 @@ double ThreadUtils::getUpToFirstLength(
         return guideLength;
     }
 
-    BRepAlgoAPI_Common common(guideShape, base.getShape());
+    FCBRepAlgoAPI_Common common(guideShape, base.getShape());
     common.Build();
 
     if (!common.IsDone() || common.Shape().IsNull()) {
@@ -1488,7 +1458,7 @@ TopoDS_Shape ThreadUtils::trimThreadEnds(
     trimArguments.Append(thread);
     TopTools_ListOfShape trimTools;
     trimTools.Append(trimmingCylinder.Shape());
-    BRepAlgoAPI_Common trimOperation;
+    FCBRepAlgoAPI_Common trimOperation;
     trimOperation.SetArguments(trimArguments);
     trimOperation.SetTools(trimTools);
     trimOperation.SetFuzzyValue(threadTrimFuzzyValue);

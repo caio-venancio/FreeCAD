@@ -415,7 +415,7 @@ void ViewProviderThread::updateThreadClipper(const gp_Pnt& origin, const gp_Dir&
 
 std::optional<gp_Dir> ViewProviderThread::getThreadNormal(const PartDesign::Thread* thread) const
 {
-    return thread ? thread->getThreadNormal() : std::nullopt;
+    return thread ? std::optional<gp_Dir>(thread->getThreadNormal()) : std::nullopt;
 }
 
 namespace

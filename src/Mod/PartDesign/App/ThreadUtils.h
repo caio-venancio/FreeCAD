@@ -65,7 +65,10 @@ public:
     );
     App::DocumentObjectExecReturn* validateParameters(const App::PropertyLinkSub& lateralFace);
     bool isInternalFace(const App::PropertyLinkSub& faceProp, const TopoDS_Shape& solid);
-    gp_Vec getThreadZAxis(const App::PropertyLinkSub& lateralFace) const;
+    gp_Vec getThreadZAxis(
+        const App::PropertyLinkSub& lateralFace,
+        bool throwOnInvalid = true
+    ) const;
     gp_Vec computePerpendicular(const gp_Vec&) const;
     gp_Pnt getThreadStartPoint(
         const App::PropertyLinkSub& lateralFace,

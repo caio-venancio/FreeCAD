@@ -86,6 +86,7 @@ public:
     //@{
     /// recalculate the feature
     App::DocumentObjectExecReturn* execute() override;
+    short mustExecute() const override;
 
     /// returns the type name of the view provider
     const char* getViewProviderName() const override
@@ -106,7 +107,7 @@ public:
     ThreadExtent resolveThreadExtent();
 
     double getThreadPitch() const;
-    std::optional<gp_Dir> getThreadNormal() const;
+    gp_Dir getThreadNormal() const;
     const Part::TopoShape& getReducedBasePreviewShape() const;
 
     const ThreadManager& getThreadManager() const

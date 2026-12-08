@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <iterator>
 #include <cmath>
 #include <iomanip>
@@ -169,19 +171,18 @@ std::string ThreadManager::formatMixedFraction(double inches)
 
 double ThreadManager::parseThreadValue(const std::string& value)
 {
-    try {
-        const double number = std::stod(value);
-        if (std::isfinite(number)) {
+    char* end = nullptr;
+    errno = 0;
+    const double number = std::strtod(value.c_str(), &end);
+    if (errno == 0 && end && end != value.c_str() && std::isfinite(number)) {
+        while (*end != '\0' && std::isspace(static_cast<unsigned char>(*end))) {
+            ++end;
+        }
+        if (*end == '\0') {
             return number;
         }
     }
-    catch (const std::invalid_argument&) {
-    }
-    catch (const std::out_of_range&) {
-    }
-    throw Base::ValueError(
-        QT_TRANSLATE_NOOP("Exception", "Thread error: Invalid numeric value in thread definition")
-    );
+    return 0.0;
 }
 
 std::string ThreadManager::sanitizeSpreadsheetText(std::string text, bool lower)
@@ -299,7 +300,6 @@ std::vector<double> ThreadManager::getThreadDiameterValues(const ThreadDefinitio
     std::set<double> uniqueDiameters;
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
     for (size_t row = 0; row < rowCount; ++row) {
-        parseThreadValue(definition.pitches[row]);
         uniqueDiameters.insert(parseThreadValue(definition.sizes[row]));
     }
     if (uniqueDiameters.empty()) {
@@ -385,28 +385,26 @@ ThreadManager::ResolvedThreadSelection ThreadManager::resolveThreadSelection(
     const CustomThreadValues& custom
 ) const
 {
-    const auto& definition = checkedThreadDefinition(threadType);
+    const ThreadDefinition* def = findThreadDefinition(threadType);
+    if (!def) {
+        return {};
+    }
+    const auto& definition = *def;
 
     if ((custom.pitch && !isPositiveFinite(custom.pitch))
         || (custom.size && !isPositiveFinite(custom.size))) {
-        throw Base::ValueError(QT_TRANSLATE_NOOP(
-            "Exception",
-            "Thread error: Custom thread size and pitch must be finite and greater than zero"
-        ));
+        return {};
     }
     if (custom.size) {
         if (!custom.pitch) {
-            throw Base::ValueError(QT_TRANSLATE_NOOP(
-                "Exception",
-                "Thread error: A custom thread size requires a custom pitch"
-            ));
+            return {};
         }
         return {&definition, std::nullopt, *custom.size, *custom.pitch, true};
     }
 
-    const std::vector<double> diameters = getThreadDiameterValues(threadType);
+    const std::vector<double> diameters = getThreadDiameterValues(definition);
     if (sizeIndex < 0 || static_cast<size_t>(sizeIndex) >= diameters.size()) {
-        throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread size out of range"));
+        return {};
     }
     const double selectedDiameter = diameters[sizeIndex];
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
@@ -418,14 +416,12 @@ ThreadManager::ResolvedThreadSelection ThreadManager::resolveThreadSelection(
                 return {&definition, row, selectedDiameter, *custom.pitch, true, sizeIndex};
             }
         }
-        throw Base::ValueError(
-            QT_TRANSLATE_NOOP("Exception", "Selected thread size and pitch were not found")
-        );
+        return {};
     }
 
     const auto pitchRows = getThreadPitchRows(threadType, sizeIndex, series);
     if (pitchIndex < 0 || static_cast<size_t>(pitchIndex) >= pitchRows.size()) {
-        throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread pitch out of range"));
+        return {};
     }
 
     const auto& [selectedPitch, selectedRow] = pitchRows[pitchIndex];
@@ -439,7 +435,7 @@ double ThreadManager::getMinorDiameterForRow(
 ) const
 {
     if (row >= definition.sizes.size() || row >= definition.pitches.size()) {
-        throw Base::IndexError(QT_TRANSLATE_NOOP("Exception", "Thread definition row out of range"));
+        return 0.0;
     }
 
     return getMinorDiameterForRow(
@@ -460,30 +456,15 @@ double ThreadManager::getMinorDiameterForRow(
 ) const
 {
     if (row < definition.minorDiameters.size() && !definition.minorDiameters[row].empty()) {
-        try {
-            const double value = std::abs(parseThreadValue(definition.minorDiameters[row]));
-            if (value <= Precision::Confusion() || value >= majorDiameter) {
-                throw Base::ValueError(
-                    "Thread definition '" + definition.id + "' contains an invalid minor diameter"
-                );
-            }
-            return value;
+        const double value = std::abs(parseThreadValue(definition.minorDiameters[row]));
+        if (value <= Precision::Confusion() || value >= majorDiameter) {
+            return 0.0;
         }
-        catch (const Base::ValueError&) {
-            throw;
-        }
-        catch (const std::exception&) {
-            throw Base::ValueError(
-                "Thread definition '" + definition.id + "' contains an invalid minor diameter"
-            );
-        }
+        return value;
     }
 
     if (majorDiameter <= Precision::Confusion() || pitch <= Precision::Confusion()) {
-        throw Base::ValueError(
-            "Thread definition '" + definition.id
-            + "' must contain positive major diameter and pitch values"
-        );
+        return 0.0;
     }
 
     return computeMinorDiameter(definition, majorDiameter, pitch, preferExternalProfile);
@@ -504,10 +485,7 @@ double ThreadManager::computeMinorDiameter(
             = selectThreadProfile(definition, !preferExternalProfile, false);
 
         if (!profile) {
-            throw Base::ValueError(
-                "Thread definition '" + definition.id
-                + "' has no minor diameter, known family formula, or valid thread profile"
-            );
+            return 0.0;
         }
 
         const double profileDepth = (profile->maxX - profile->minX) * pitch;
@@ -515,17 +493,12 @@ double ThreadManager::computeMinorDiameter(
     }
 
     if (*minorDiameter <= Precision::Confusion()) {
-        throw Base::ValueError(QT_TRANSLATE_NOOP(
-            "Exception",
-            "Thread error: The pitch is too large for the thread size"
-        ));
+        return 0.0;
     }
 
     *minorDiameter += minorDiameterFuseOverlap;
     if (*minorDiameter <= Precision::Confusion() || *minorDiameter >= majorDiameter) {
-        throw Base::ValueError(
-            "Thread definition '" + definition.id + "' produces an invalid minor diameter"
-        );
+        return 0.0;
     }
 
     return *minorDiameter;
@@ -536,25 +509,44 @@ double ThreadManager::getMinorDiameterForSelection(
     bool preferExternalProfile
 ) const
 {
-    if (selection.row && !selection.customPitch) {
-        return getMinorDiameterForRow(*selection.definition, *selection.row, preferExternalProfile);
+    if (!selection.definition) {
+        return 0.0;
     }
+
+    double minorDiameter = 0.0;
     const ThreadDefinition& definition = *selection.definition;
-    const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
-    for (size_t row = 0; row < rowCount; ++row) {
-        if (std::abs(parseThreadValue(definition.sizes[row]) - selection.majorDiameter)
-                < threadDefinitionTolerance
-            && std::abs(parseThreadValue(definition.pitches[row]) - selection.pitch)
-                < threadDefinitionTolerance) {
-            return getMinorDiameterForRow(definition, row, preferExternalProfile);
+    if (selection.row && !selection.customPitch) {
+        minorDiameter = getMinorDiameterForRow(definition, *selection.row, preferExternalProfile);
+    }
+    else {
+        const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
+        bool matchedRow = false;
+        for (size_t row = 0; row < rowCount; ++row) {
+            if (std::abs(parseThreadValue(definition.sizes[row]) - selection.majorDiameter)
+                    < threadDefinitionTolerance
+                && std::abs(parseThreadValue(definition.pitches[row]) - selection.pitch)
+                    < threadDefinitionTolerance) {
+                minorDiameter = getMinorDiameterForRow(definition, row, preferExternalProfile);
+                matchedRow = true;
+                break;
+            }
+        }
+        if (!matchedRow) {
+            minorDiameter = computeMinorDiameter(
+                definition,
+                selection.majorDiameter,
+                selection.pitch,
+                preferExternalProfile
+            );
         }
     }
-    return computeMinorDiameter(
-        *selection.definition,
-        selection.majorDiameter,
-        selection.pitch,
-        preferExternalProfile
-    );
+
+    if (minorDiameter <= Precision::Confusion()) {
+        throw Base::ValueError(
+            QT_TRANSLATE_NOOP("Exception", "Thread error: Invalid minor thread diameter")
+        );
+    }
+    return minorDiameter;
 }
 
 double ThreadManager::getMinorDiameter(
@@ -598,12 +590,13 @@ double ThreadManager::getMajorDiameterForMinor(
 {
     if (!std::isfinite(supportDiameter) || !std::isfinite(pitch) || supportDiameter <= 0.0
         || pitch <= 0.0) {
-        throw Base::ValueError(QT_TRANSLATE_NOOP(
-            "Exception",
-            "Thread error: Custom thread size and pitch must be finite and greater than zero"
-        ));
+        return supportDiameter;
     }
-    const auto& definition = checkedThreadDefinition(threadType);
+    const ThreadDefinition* def = findThreadDefinition(threadType);
+    if (!def) {
+        return supportDiameter;
+    }
+    const auto& definition = *def;
     const double minorDiameter
         = supportDiameter - (truncated ? definition.truncationDiameterOffset(pitch) : 0.0);
     const size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
@@ -612,17 +605,18 @@ double ThreadManager::getMajorDiameterForMinor(
             >= threadDefinitionTolerance) {
             continue;
         }
-        try {
-            if (std::abs(getMinorDiameterForRow(definition, row, false) - minorDiameter)
-                < Precision::Confusion()) {
-                return parseThreadValue(definition.sizes[row]);
-            }
-        }
-        catch (const Base::ValueError&) {
+        const double rowMinor = getMinorDiameterForRow(definition, row, false);
+        if (rowMinor > Precision::Confusion()
+            && std::abs(rowMinor - minorDiameter) < Precision::Confusion()) {
+            return parseThreadValue(definition.sizes[row]);
         }
     }
     const double reference = minorDiameter + 10.0 * pitch;
-    const double depth = reference - computeMinorDiameter(definition, reference, pitch, false);
+    const double computed = computeMinorDiameter(definition, reference, pitch, false);
+    if (computed <= Precision::Confusion()) {
+        return supportDiameter;
+    }
+    const double depth = reference - computed;
     return minorDiameter + depth;
 }
 
@@ -1101,13 +1095,10 @@ ThreadManager::ResolvedThreadSelection ThreadManager::findNearestMinorThreadSize
                 continue;
             }
 
-            double minorDiameter = 0.0;
-            try {
-                minorDiameter = std::abs(rowPitch - *customPitch) < threadDefinitionTolerance
-                    ? getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false)
-                    : computeMinorDiameter(definition, majorDiameter, *customPitch, false);
-            }
-            catch (const Base::ValueError&) {
+            double minorDiameter = std::abs(rowPitch - *customPitch) < threadDefinitionTolerance
+                ? getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false)
+                : computeMinorDiameter(definition, majorDiameter, *customPitch, false);
+            if (minorDiameter <= Precision::Confusion()) {
                 continue;
             }
             if (truncated) {
@@ -1136,9 +1127,13 @@ ThreadManager::ResolvedThreadSelection ThreadManager::findNearestMinorThreadSize
         for (size_t pitchIndex = 0; pitchIndex < pitchRows.size(); ++pitchIndex) {
             const auto& [rowPitch, row] = pitchRows[pitchIndex];
             const double majorDiameter = parseThreadValue(definition.sizes[row]);
+            const double rowMinor
+                = getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false);
+            if (rowMinor <= Precision::Confusion()) {
+                continue;
+            }
             const double minorDiameter
-                = getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false)
-                + (truncated ? definition.truncationDiameterOffset(rowPitch) : 0.0);
+                = rowMinor + (truncated ? definition.truncationDiameterOffset(rowPitch) : 0.0);
             const double distance = std::abs(minorDiameter - diameter);
             if (distance < bestDistance) {
                 bestDistance = distance;
@@ -1343,7 +1338,7 @@ ThreadDefinition::Profile ThreadManager::readThreadProfile(
 
     result.status = ProfileStatus::Invalid;
 
-    auto* sketch = dynamic_cast<Part::Part2DObject*>(object);
+    auto* sketch = freecad_cast<Part::Part2DObject*>(object);
     if (!sketch) {
         result.error = std::string("Object '") + objectName + "' is not a 2D sketch object";
         return result;
@@ -1497,7 +1492,7 @@ static bool readVarSetValue(
     if (!prop) {
         return false;
     }
-    if (auto* typedProp = dynamic_cast<PropType*>(prop)) {
+    if (auto* typedProp = freecad_cast<PropType*>(prop)) {
         target = typedProp->getValue();
         return true;
     }
@@ -1521,7 +1516,7 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         return std::nullopt;
     }
 
-    auto* varset = dynamic_cast<App::VarSet*>(obj);
+    auto* varset = freecad_cast<App::VarSet*>(obj);
     if (!varset) {
         Base::Console().error("Object 'VarSet' has invalid type.\n");
         return std::nullopt;
@@ -1533,7 +1528,7 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         return std::nullopt;
     }
 
-    auto* idProp = dynamic_cast<App::PropertyString*>(propId);
+    auto* idProp = freecad_cast<App::PropertyString*>(propId);
     if (!idProp) {
         Base::Console().error("Property 'id' is not string.\n");
         return std::nullopt;
@@ -1552,7 +1547,7 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         return std::nullopt;
     }
 
-    auto* nameProp = dynamic_cast<App::PropertyString*>(propName);
+    auto* nameProp = freecad_cast<App::PropertyString*>(propName);
     if (!nameProp) {
         Base::Console().error("Property 'name' is not string.\n");
         return std::nullopt;
@@ -1650,8 +1645,7 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
     };
 
     for (auto* docObj : doc->getObjects()) {
-        if (docObj && docObj->getTypeId().isDerivedFrom(Spreadsheet::Sheet::getClassTypeId())) {
-            auto* sheet = static_cast<Spreadsheet::Sheet*>(docObj);
+        if (auto* sheet = freecad_cast<Spreadsheet::Sheet*>(docObj)) {
             auto [start, end] = sheet->getUsedRange();
             if (!start.isValid() || !end.isValid()) {
                 continue;
@@ -1719,19 +1713,14 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
                     );
                     continue;
                 }
-                try {
-                    if (parseThreadValue(values["size"]) <= 0.0
-                        || parseThreadValue(values["pitch"]) <= 0.0) {
-                        throw Base::ValueError("Size and pitch must be greater than zero");
-                    }
-                }
-                catch (const Base::Exception& e) {
+                if (parseThreadValue(values["size"]) <= 0.0
+                    || parseThreadValue(values["pitch"]) <= 0.0) {
                     Base::Console().warning(
-                        "Thread definition '%s', spreadsheet '%s', row %d: %s; skipping row.\n",
+                        "Thread definition '%s', spreadsheet '%s', row %d: "
+                        "invalid size or pitch; skipping row.\n",
                         definition.id.c_str(),
                         sheet->getNameInDocument(),
-                        row + 1,
-                        e.what()
+                        row + 1
                     );
                     continue;
                 }
