@@ -738,9 +738,9 @@ TEST_F(ThreadTest, InternalThreadModeledM30x3_5)
     ASSERT_GE(sizeIdx, 0) << "30mm Diameter was not found in enum";
     thread->ThreadSize.setValue(sizeIdx);
 
-    const int pitchIdx = findEnumIndex(thread->ThreadSizePitch.getEnumVector(), "3.5");
+    const int pitchIdx = findEnumIndex(thread->ThreadPitch.getEnumVector(), "3.5");
     ASSERT_GE(pitchIdx, 0) << "3.5mm Pitch was not found in enum";
-    thread->ThreadSizePitch.setValue(pitchIdx);
+    thread->ThreadPitch.setValue(pitchIdx);
 
     thread->UseCustomThreadClearance.setValue(true);
     thread->CustomThreadClearance.setValue(0.0);
@@ -785,9 +785,9 @@ TEST_F(ThreadTest, ExternalCosmeticThreadPreservesBase)
     ASSERT_GE(sizeIdx, 0);
     thread->ThreadSize.setValue(sizeIdx);
 
-    int pitchIdx = findEnumIndex(thread->ThreadSizePitch.getEnumVector(), "3");
+    int pitchIdx = findEnumIndex(thread->ThreadPitch.getEnumVector(), "3");
     ASSERT_GE(pitchIdx, 0);
-    thread->ThreadSizePitch.setValue(pitchIdx);
+    thread->ThreadPitch.setValue(pitchIdx);
 
     thread->ModelThread.setValue(false);
     thread->CosmeticThread.setValue(true);
@@ -798,7 +798,7 @@ TEST_F(ThreadTest, ExternalCosmeticThreadPreservesBase)
     EXPECT_FALSE(thread->IsInternal.getValue());
     ASSERT_FALSE(thread->Shape.getValue().IsNull());
     EXPECT_TRUE(thread->AddSubShape.getValue().IsNull());
-    EXPECT_TRUE(thread->getReducedBasePreviewShape().isNull());
+    EXPECT_TRUE(thread->getPreviewBaseShape().isNull());
 
     const auto baseSignature = getThreadShapeSignature(pad->Shape.getValue());
     const auto threadSignature = getThreadShapeSignature(thread->Shape.getValue());
@@ -863,9 +863,9 @@ TEST_F(ThreadTest, ExternalThreadModeledOnCone)
     ASSERT_GE(sizeIdx, 0);
     thread->ThreadSize.setValue(sizeIdx);
 
-    const int pitchIdx = findEnumIndex(thread->ThreadSizePitch.getEnumVector(), "3");
+    const int pitchIdx = findEnumIndex(thread->ThreadPitch.getEnumVector(), "3");
     ASSERT_GE(pitchIdx, 0);
-    thread->ThreadSizePitch.setValue(pitchIdx);
+    thread->ThreadPitch.setValue(pitchIdx);
 
     thread->DepthType.setValue("Dimension");
     thread->Depth.setValue(length);
@@ -889,7 +889,7 @@ TEST_F(ThreadTest, ExternalThreadModeledOnCone)
     EXPECT_EQ(solids, 1);
     ASSERT_FALSE(thread->AddSubShape.getShape().isNull());
 
-    const auto& reducedBase = thread->getReducedBasePreviewShape();
+    const auto& reducedBase = thread->getPreviewBaseShape();
     ASSERT_FALSE(reducedBase.isNull());
     GProp_GProps baseVolume;
     GProp_GProps reducedBaseVolume;
@@ -926,9 +926,9 @@ TEST_F(ThreadTest, ExternalThreadModeledM24Signature)
     ASSERT_GE(sizeIdx, 0) << "24mm Diameter was not found in enum";
     thread->ThreadSize.setValue(sizeIdx);
 
-    int pitchIdx = findEnumIndex(thread->ThreadSizePitch.getEnumVector(), "3");
+    int pitchIdx = findEnumIndex(thread->ThreadPitch.getEnumVector(), "3");
     ASSERT_GE(pitchIdx, 0) << "3mm Pitch was not found in enum";
-    thread->ThreadSizePitch.setValue(pitchIdx);
+    thread->ThreadPitch.setValue(pitchIdx);
 
     thread->UseCustomThreadClearance.setValue(true);
     thread->CustomThreadClearance.setValue(0.0);
@@ -995,9 +995,9 @@ TEST_F(ThreadTest, ExternalThreadModeledBSPHalfInchSignature)
     ASSERT_GE(sizeIdx, 0) << "BSP 1/2 was not found in enum";
     thread->ThreadSize.setValue(sizeIdx);
 
-    int pitchIdx = findEnumIndex(thread->ThreadSizePitch.getEnumVector(), "1.814");
+    int pitchIdx = findEnumIndex(thread->ThreadPitch.getEnumVector(), "1.814");
     ASSERT_GE(pitchIdx, 0) << "BSP 1/2 pitch was not found in enum";
-    thread->ThreadSizePitch.setValue(pitchIdx);
+    thread->ThreadPitch.setValue(pitchIdx);
 
     thread->UseCustomThreadClearance.setValue(true);
     thread->CustomThreadClearance.setValue(0.0);

@@ -105,8 +105,8 @@ Part::TopoShape ThreadUtils::prepareThreadProfile(
     const gp_Ax2& axis
 ) const
 {
-    const ThreadDefinition& definition = *params.selection.definition;
-    const double pitch = params.selection.pitch;
+    const ThreadDefinition& definition = *params.threadInfo.definition;
+    const double pitch = params.threadInfo.pitch;
     if (pitch <= Precision::Confusion()) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread pitch must be greater than zero")
@@ -114,20 +114,20 @@ Part::TopoShape ThreadUtils::prepareThreadProfile(
     }
 
     const ThreadDefinition::Profile* profile
-        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.truncated);
+        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.isTruncated);
 
     if (!profile) {
         const gp_Vec xDir(axis.XDirection());
         const gp_Vec zDir(axis.Direction());
         if (useExtendedWhitworthRoot && ThreadManager::isWhitworthThread(definition.id)) {
-            return makeExtendedWhitworthThreadProfile(majorRadius, pitch, xDir, zDir);
+            return makeWhitworthProfile(majorRadius, pitch, xDir, zDir);
         }
-        return makeLegacyThreadProfile(definition.id, majorRadius, pitch, xDir, zDir);
+        return makeLegacyProfile(definition.id, majorRadius, pitch, xDir, zDir);
     }
 
-    const gp_Dir radialDirection(axis.XDirection());
-    const gp_Dir axialDirection(axis.Direction());
-    const gp_Dir normalDirection(radialDirection.Crossed(axialDirection));
+    gp_Dir radialDirection(axis.XDirection());
+    gp_Dir axialDirection(axis.Direction());
+    gp_Dir normalDirection(radialDirection.Crossed(axialDirection));
 
     gp_Trsf transform;
     transform.SetValues(
@@ -172,7 +172,7 @@ void ThreadUtils::rotateToNormal(
         return;
     }
 
-    const double angle = std::acos(helixAxis * normalAxis);
+    double angle = std::acos(helixAxis * normalAxis);
     gp_Dir rotAxis;
     if (helixAxis.IsOpposite(normalAxis, Precision::Angular())) {
         gp_XYZ xyz(helixAxis.XYZ());
@@ -193,14 +193,14 @@ void ThreadUtils::rotateToNormal(
         rotAxis = helixAxis.Crossed(normalAxis);
     }
 
-    const gp_Pnt origin(0.0, 0.0, 0.0);
+    gp_Pnt origin(0.0, 0.0, 0.0);
     gp_Trsf mov = helixShape.Location().Transformation();
     mov.SetRotation(gp_Ax1(origin, rotAxis), angle);
-    const TopLoc_Location loc2(mov);
+    TopLoc_Location loc2(mov);
     helixShape.Move(loc2);
 }
 
-Part::TopoShape ThreadUtils::makeLegacyThreadProfile(
+Part::TopoShape ThreadUtils::makeLegacyProfile(
     const std::string& threadType,
     double majorRadius,
     double pitch,
@@ -212,41 +212,41 @@ Part::TopoShape ThreadUtils::makeLegacyThreadProfile(
     BRepBuilderAPI_MakeWire wireBuilder;
 
     if (ThreadManager::isWhitworthThread(threadType)) {
-        const double height = 0.960491 * pitch;
-        const double radius = 0.137329 * pitch;
-        const double marginX = std::tan(Base::toRadians(62.5)) * marginZ;
-        const double crestArcX = majorRadius - radius * 0.58284013094;
+        double height = ThreadManager::whitworthTriangleHeightFactor * pitch;
+        double radius = ThreadManager::whitworthArcRadiusFactor * pitch;
+        double marginX = std::tan(Base::toRadians(62.5)) * marginZ;
+        double crestArcX = majorRadius - radius * ThreadManager::whitworthTangentOffsetFactor;
 
-        const gp_Pnt p1 = toPnt((majorRadius - 5.0 * height / 6.0 + marginX) * xDir + marginZ * zDir);
-        const gp_Pnt p2 = toPnt(crestArcX * xDir + 3.0 * pitch / 8.0 * zDir);
-        const gp_Pnt crest = toPnt(majorRadius * xDir + pitch / 2.0 * zDir);
-        const gp_Pnt p3 = toPnt(crestArcX * xDir + 5.0 * pitch / 8.0 * zDir);
-        const gp_Pnt p4 = toPnt(
+        gp_Pnt p1 = toPnt((majorRadius - 5.0 * height / 6.0 + marginX) * xDir + marginZ * zDir);
+        gp_Pnt p2 = toPnt(crestArcX * xDir + 3.0 * pitch / 8.0 * zDir);
+        gp_Pnt crest = toPnt(majorRadius * xDir + pitch / 2.0 * zDir);
+        gp_Pnt p3 = toPnt(crestArcX * xDir + 5.0 * pitch / 8.0 * zDir);
+        gp_Pnt p4 = toPnt(
             (majorRadius - 5.0 * height / 6.0 + marginX) * xDir + (pitch - marginZ) * zDir
         );
 
         wireBuilder.Add(BRepBuilderAPI_MakeEdge(p1, p2).Edge());
-        const Handle(Geom_TrimmedCurve) crestArc = GC_MakeArcOfCircle(p2, crest, p3).Value();
+        Handle(Geom_TrimmedCurve) crestArc = GC_MakeArcOfCircle(p2, crest, p3).Value();
         wireBuilder.Add(BRepBuilderAPI_MakeEdge(crestArc).Edge());
         wireBuilder.Add(BRepBuilderAPI_MakeEdge(p3, p4).Edge());
         wireBuilder.Add(BRepBuilderAPI_MakeEdge(p4, p1).Edge());
     }
     else {
-        const double height = std::sqrt(3.0) / 2.0 * pitch;
-        const double profileDepth = 7.0 * height / 8.0;
-        const double marginX = std::tan(Base::toRadians(60.0)) * marginZ;
+        double height = std::sqrt(3.0) / 2.0 * pitch;
+        double profileDepth = 7.0 * height / 8.0;
+        double marginX = std::tan(Base::toRadians(60.0)) * marginZ;
 
-        const gp_Pnt p1 = toPnt((majorRadius - profileDepth + marginX) * xDir + marginZ * zDir);
-        const gp_Pnt p2 = toPnt(majorRadius * xDir + 7.0 * pitch / 16.0 * zDir);
-        const gp_Pnt p3 = toPnt(majorRadius * xDir + 9.0 * pitch / 16.0 * zDir);
-        const gp_Pnt p4 = toPnt(
+        gp_Pnt p1 = toPnt((majorRadius - profileDepth + marginX) * xDir + marginZ * zDir);
+        gp_Pnt p2 = toPnt(majorRadius * xDir + 7.0 * pitch / 16.0 * zDir);
+        gp_Pnt p3 = toPnt(majorRadius * xDir + 9.0 * pitch / 16.0 * zDir);
+        gp_Pnt p4 = toPnt(
             (majorRadius - profileDepth + marginX) * xDir + (pitch - marginZ) * zDir
         );
 
         wireBuilder.Add(BRepBuilderAPI_MakeEdge(p1, p2).Edge());
         if (threadType == "ISOTyre") {
-            const gp_Pnt crest = toPnt((majorRadius + pitch / 32.0) * xDir + pitch / 2.0 * zDir);
-            const Handle(Geom_TrimmedCurve) crestArc = GC_MakeArcOfCircle(p2, crest, p3).Value();
+            gp_Pnt crest = toPnt((majorRadius + pitch / 32.0) * xDir + pitch / 2.0 * zDir);
+            Handle(Geom_TrimmedCurve) crestArc = GC_MakeArcOfCircle(p2, crest, p3).Value();
             wireBuilder.Add(BRepBuilderAPI_MakeEdge(crestArc).Edge());
         }
         else {
@@ -270,7 +270,7 @@ Part::TopoShape ThreadUtils::makeLegacyThreadProfile(
     return profile;
 }
 
-Part::TopoShape ThreadUtils::makeExtendedWhitworthThreadProfile(
+Part::TopoShape ThreadUtils::makeWhitworthProfile(
     double majorRadius,
     double pitch,
     const gp_Vec& xDir,
@@ -278,17 +278,18 @@ Part::TopoShape ThreadUtils::makeExtendedWhitworthThreadProfile(
 ) const
 {
     constexpr double marginZ = 0.001;
-    constexpr double tangentOffsetFactor = 0.58284013094;
 
-    const double height = 0.960491 * pitch;
-    const double arcRadius = 0.137329 * pitch;
+    const double height = ThreadManager::whitworthTriangleHeightFactor * pitch;
+    const double arcRadius = ThreadManager::whitworthArcRadiusFactor * pitch;
 
-    const double sharpRootRadius = majorRadius - 5.0 * height / 6.0;
+    double sharpRootRadius = majorRadius - 5.0 * height / 6.0;
     const double finishedRootRadius = majorRadius - 2.0 * height / 3.0;
-    const double crestTangentRadius = majorRadius - arcRadius * tangentOffsetFactor;
-    const double rootTangentRadius = finishedRootRadius + arcRadius * tangentOffsetFactor;
+    double crestTangentRadius
+        = majorRadius - arcRadius * ThreadManager::whitworthTangentOffsetFactor;
+    double rootTangentRadius
+        = finishedRootRadius + arcRadius * ThreadManager::whitworthTangentOffsetFactor;
     const double rootCircleCenterRadius = finishedRootRadius + arcRadius;
-    const double hiddenTailRadius = sharpRootRadius + std::tan(Base::toRadians(62.5)) * marginZ;
+    double hiddenTailRadius = sharpRootRadius + std::tan(Base::toRadians(62.5)) * marginZ;
 
     if (hiddenTailRadius >= finishedRootRadius - Precision::Confusion()) {
         throw Base::ValueError(
@@ -300,40 +301,40 @@ Part::TopoShape ThreadUtils::makeExtendedWhitworthThreadProfile(
         return toPnt(radius * xDir + axial * zDir);
     };
 
-    const double rootTangentAngle = std::atan2(pitch / 8.0, rootTangentRadius - rootCircleCenterRadius);
-    const double lowerRootMidAngle = (std::numbers::pi + rootTangentAngle) / 2.0;
-    const double upperRootMidAngle = -lowerRootMidAngle;
+    double rootTangentAngle = std::atan2(pitch / 8.0, rootTangentRadius - rootCircleCenterRadius);
+    double lowerRootMidAngle = (std::numbers::pi + rootTangentAngle) / 2.0;
+    double upperRootMidAngle = -lowerRootMidAngle;
 
-    const gp_Pnt rootStart = profilePoint(finishedRootRadius, 0.0);
-    const gp_Pnt lowerRootMid = profilePoint(
+    gp_Pnt rootStart = profilePoint(finishedRootRadius, 0.0);
+    gp_Pnt lowerRootMid = profilePoint(
         rootCircleCenterRadius + arcRadius * std::cos(lowerRootMidAngle),
         arcRadius * std::sin(lowerRootMidAngle)
     );
-    const gp_Pnt lowerRootTangent = profilePoint(rootTangentRadius, pitch / 8.0);
-    const gp_Pnt lowerCrestTangent = profilePoint(crestTangentRadius, 3.0 * pitch / 8.0);
-    const gp_Pnt crest = profilePoint(majorRadius, pitch / 2.0);
-    const gp_Pnt upperCrestTangent = profilePoint(crestTangentRadius, 5.0 * pitch / 8.0);
-    const gp_Pnt upperRootTangent = profilePoint(rootTangentRadius, 7.0 * pitch / 8.0);
-    const gp_Pnt upperRootMid = profilePoint(
+    gp_Pnt lowerRootTangent = profilePoint(rootTangentRadius, pitch / 8.0);
+    gp_Pnt lowerCrestTangent = profilePoint(crestTangentRadius, 3.0 * pitch / 8.0);
+    gp_Pnt crest = profilePoint(majorRadius, pitch / 2.0);
+    gp_Pnt upperCrestTangent = profilePoint(crestTangentRadius, 5.0 * pitch / 8.0);
+    gp_Pnt upperRootTangent = profilePoint(rootTangentRadius, 7.0 * pitch / 8.0);
+    gp_Pnt upperRootMid = profilePoint(
         rootCircleCenterRadius + arcRadius * std::cos(upperRootMidAngle),
         pitch + arcRadius * std::sin(upperRootMidAngle)
     );
-    const gp_Pnt rootEnd = profilePoint(finishedRootRadius, pitch);
-    const gp_Pnt hiddenTailEnd = profilePoint(hiddenTailRadius, pitch);
-    const gp_Pnt hiddenTailStart = profilePoint(hiddenTailRadius, 0.0);
+    gp_Pnt rootEnd = profilePoint(finishedRootRadius, pitch);
+    gp_Pnt hiddenTailEnd = profilePoint(hiddenTailRadius, pitch);
+    gp_Pnt hiddenTailStart = profilePoint(hiddenTailRadius, 0.0);
 
     BRepBuilderAPI_MakeWire wireBuilder;
-    const Handle(Geom_TrimmedCurve)
+    Handle(Geom_TrimmedCurve)
         lowerRootArc = GC_MakeArcOfCircle(rootStart, lowerRootMid, lowerRootTangent).Value();
     wireBuilder.Add(BRepBuilderAPI_MakeEdge(lowerRootArc).Edge());
     wireBuilder.Add(BRepBuilderAPI_MakeEdge(lowerRootTangent, lowerCrestTangent).Edge());
 
-    const Handle(Geom_TrimmedCurve)
+    Handle(Geom_TrimmedCurve)
         crestArc = GC_MakeArcOfCircle(lowerCrestTangent, crest, upperCrestTangent).Value();
     wireBuilder.Add(BRepBuilderAPI_MakeEdge(crestArc).Edge());
     wireBuilder.Add(BRepBuilderAPI_MakeEdge(upperCrestTangent, upperRootTangent).Edge());
 
-    const Handle(Geom_TrimmedCurve)
+    Handle(Geom_TrimmedCurve)
         upperRootArc = GC_MakeArcOfCircle(upperRootTangent, upperRootMid, rootEnd).Value();
     wireBuilder.Add(BRepBuilderAPI_MakeEdge(upperRootArc).Edge());
 
@@ -358,7 +359,7 @@ Part::TopoShape ThreadUtils::makeExtendedWhitworthThreadProfile(
     return profile;
 }
 
-static std::vector<double> findNormalizedProfileIntersections(
+static std::vector<double> findProfileIntersections(
     const TopoDS_Wire& normalizedProfile,
     double xAtYZero,
     double slope,
@@ -371,22 +372,22 @@ static std::vector<double> findNormalizedProfileIntersections(
         );
     }
 
-    const gp_Pln supportPlane(gp_Pnt(xAtYZero, 0.0, 0.0), gp_Dir(1.0, -slope, 0.0));
-    const Handle(Geom_Plane) supportSurface = new Geom_Plane(supportPlane);
+    gp_Pln supportPlane(gp_Pnt(xAtYZero, 0.0, 0.0), gp_Dir(1.0, -slope, 0.0));
+    Handle(Geom_Plane) supportSurface = new Geom_Plane(supportPlane);
     std::vector<double> phases;
 
     for (BRepTools_WireExplorer explorer(normalizedProfile); explorer.More(); explorer.Next()) {
         Standard_Real firstParameter;
         Standard_Real lastParameter;
-        const Handle(Geom_Curve)
+        Handle(Geom_Curve)
             curve = BRep_Tool::Curve(explorer.Current(), firstParameter, lastParameter);
         if (curve.IsNull()) {
             continue;
         }
 
-        const Handle(Geom_TrimmedCurve)
+        Handle(Geom_TrimmedCurve)
             trimmedCurve = new Geom_TrimmedCurve(curve, firstParameter, lastParameter);
-        const GeomAPI_IntCS intersections(trimmedCurve, supportSurface);
+        GeomAPI_IntCS intersections(trimmedCurve, supportSurface);
         if (!intersections.IsDone()) {
             throw Base::CADKernelError(
                 QT_TRANSLATE_NOOP("Exception", "Thread profile/support intersection failed")
@@ -401,7 +402,7 @@ static std::vector<double> findNormalizedProfileIntersections(
 
         for (Standard_Integer pointIndex = 1; pointIndex <= intersections.NbPoints();
              ++pointIndex) {
-            const gp_Pnt point = intersections.Point(pointIndex);
+            gp_Pnt point = intersections.Point(pointIndex);
             if (std::abs(point.Z()) <= normalizedTolerance && point.Y() >= -normalizedTolerance
                 && point.Y() <= 1.0 + normalizedTolerance) {
                 phases.push_back(std::clamp(point.Y(), 0.0, 1.0));
@@ -445,14 +446,14 @@ void ThreadUtils::calculateThreadEndTrims(
         throw Base::ValueError(QT_TRANSLATE_NOOP("Exception", "Thread profile must not be null"));
     }
 
-    const Part::TopoShape profile(normalizedProfile);
+    Part::TopoShape profile(normalizedProfile);
     if (!profile.isValid() || !profile.isClosed()) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread profile must be a valid closed wire")
         );
     }
 
-    const Base::BoundBox3d bounds = profile.getBoundBox();
+    Base::BoundBox3d bounds = profile.getBoundBox();
     const double normalizedTolerance
         = std::max(ThreadManager::threadDefinitionTolerance, Precision::Confusion() / pitch);
     if (std::abs(bounds.MinZ) > normalizedTolerance || std::abs(bounds.MaxZ) > normalizedTolerance
@@ -463,27 +464,27 @@ void ThreadUtils::calculateThreadEndTrims(
         ));
     }
 
-    const std::vector<double> nearIntersections = findNormalizedProfileIntersections(
+    std::vector<double> nearIntersections = findProfileIntersections(
         normalizedProfile,
         nearXAtYZero,
         nearSlope,
         normalizedTolerance
     );
-    const std::vector<double> farIntersections = findNormalizedProfileIntersections(
+    std::vector<double> farIntersections = findProfileIntersections(
         normalizedProfile,
         farXAtYZero,
         farSlope,
         normalizedTolerance
     );
 
-    const auto nearIt = std::find_if(
+    auto nearIt = std::find_if(
         nearIntersections.begin(),
         nearIntersections.end(),
         [normalizedTolerance](double phase) {
             return phase > normalizedTolerance && phase < halfPeriod;
         }
     );
-    const auto farIt = std::find_if(
+    auto farIt = std::find_if(
         farIntersections.rbegin(),
         farIntersections.rend(),
         [normalizedTolerance](double phase) {
@@ -515,19 +516,19 @@ static void validateThreadRadii(double firstRadius, double lastRadius)
 void ThreadUtils::getThreadEndTrims(
     ThreadParameters& params,
     double supportDiameter,
-    bool referenceAtStart
+    bool isReferenceAtStart
 ) const
 {
-    const auto& selection = params.selection;
-    if (!selection.definition) {
+    const auto& threadInfo = params.threadInfo;
+    if (!threadInfo.definition) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
         );
     }
-    const ThreadDefinition& definition = *selection.definition;
+    const ThreadDefinition& definition = *threadInfo.definition;
 
     const ThreadDefinition::Profile* selectedProfile
-        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.truncated);
+        = ThreadManager::selectThreadProfile(definition, params.isInternal, params.isTruncated);
 
     if (!std::isfinite(supportDiameter) || !std::isfinite(params.usefulLength)
         || !std::isfinite(params.faceSlope) || supportDiameter <= Precision::Confusion()
@@ -544,36 +545,36 @@ void ThreadUtils::getThreadEndTrims(
     }
     else {
         constexpr double referenceMajorRadius = 0.0;
-        const gp_Ax2 referenceAxis(
+        gp_Ax2 referenceAxis(
             gp_Pnt(0.0, 0.0, 0.0),
             gp_Dir(0.0, 1.0, 0.0),
             gp_Dir(1.0, 0.0, 0.0)
         );
-        const Part::TopoShape unscaledProfile
+        Part::TopoShape unscaledProfile
             = prepareThreadProfile(params, referenceMajorRadius, referenceAxis);
 
         gp_Trsf normalization;
-        normalization.SetScale(gp_Pnt(0.0, 0.0, 0.0), 1.0 / selection.pitch);
+        normalization.SetScale(gp_Pnt(0.0, 0.0, 0.0), 1.0 / threadInfo.pitch);
         normalizedProfile
             .makeElementTransform(unscaledProfile, normalization, nullptr, Part::CopyType::copy);
     }
 
-    const double majorRadius = selection.majorDiameter / 2.0
+    const double majorRadius = threadInfo.majorDiameter / 2.0
         + (params.isInternal ? params.clearance : -params.clearance);
     const double supportRadius = supportDiameter / 2.0;
     const double taperSlope = -params.faceSlope;
-    const double farMajorRadius = majorRadius
-        - (referenceAtStart ? params.usefulLength * taperSlope : 0.0);
-    const double nearMajorRadius = farMajorRadius + params.usefulLength * taperSlope;
-    const double farSupportRadius = supportRadius + params.usefulLength * params.faceSlope;
+    double farMajorRadius = majorRadius
+        - (isReferenceAtStart ? params.usefulLength * taperSlope : 0.0);
+    double nearMajorRadius = farMajorRadius + params.usefulLength * taperSlope;
+    double farSupportRadius = supportRadius + params.usefulLength * params.faceSlope;
     validateThreadRadii(nearMajorRadius, farMajorRadius);
     validateThreadRadii(supportRadius, farSupportRadius);
-    const double farSupportOffset = (farSupportRadius - farMajorRadius) / selection.pitch;
-    const double nearSupportOffset = (supportRadius - nearMajorRadius) / selection.pitch;
+    double farSupportOffset = (farSupportRadius - farMajorRadius) / threadInfo.pitch;
+    double nearSupportOffset = (supportRadius - nearMajorRadius) / threadInfo.pitch;
 
     calculateThreadEndTrims(
         TopoDS::Wire(normalizedProfile.getShape()),
-        selection.pitch,
+        threadInfo.pitch,
         nearSupportOffset,
         -taperSlope,
         farSupportOffset,
@@ -591,16 +592,16 @@ TopoDS_Shape ThreadUtils::makeThread(
     const ThreadParameters& params
 )
 {
-    const auto& selection = params.selection;
-    if (!selection.definition) {
+    const auto& threadInfo = params.threadInfo;
+    if (!threadInfo.definition) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
         );
     }
 
     // https://en.wikipedia.org/wiki/File:ISO_and_UTS_Thread_Dimensions.svg
-    double majorRadius = selection.majorDiameter / 2.0;
-    const double pitch = selection.pitch;
+    double majorRadius = threadInfo.majorDiameter / 2.0;
+    const double pitch = threadInfo.pitch;
     if (pitch <= Precision::Confusion()) {
         throw Base::ValueError(
             QT_TRANSLATE_NOOP("Exception", "Thread pitch must be greater than zero")
@@ -626,43 +627,42 @@ TopoDS_Shape ThreadUtils::makeThread(
         );
     }
     if (params.usefulLength > 0.0) {
-        const double nominalDepth = params.usefulLength + pitch;
+        double nominalDepth = params.usefulLength + pitch;
         validateThreadRadii(majorRadius, majorRadius - nominalDepth * taperSlope);
         validateThreadRadii(profileRadius, profileRadius - nominalDepth * taperSlope);
     }
-    const double radialExtension = (params.usefulLength + params.farTrim) * taperSlope;
+    double radialExtension = (params.usefulLength + params.farTrim) * taperSlope;
     majorRadius -= radialExtension;
     profileRadius -= radialExtension;
     validateThreadRadii(majorRadius, majorRadius + length * taperSlope);
     validateThreadRadii(profileRadius, profileRadius + length * taperSlope);
 
-    const Part::TopoShape threadProfile = prepareThreadProfile(params, profileRadius, axis);
-    const TopoDS_Wire threadWire = TopoDS::Wire(threadProfile.getShape());
+    Part::TopoShape threadProfile = prepareThreadProfile(params, profileRadius, axis);
+    TopoDS_Wire threadWire = TopoDS::Wire(threadProfile.getShape());
 
     gp_Trsf profileToLocal;
     profileToLocal.SetTransformation(gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(zDir), gp_Dir(xDir)));
-    const TopoDS_Shape localProfile
+    TopoDS_Shape localProfile
         = BRepBuilderAPI_Transform(threadWire, profileToLocal, true).Shape();
     Bnd_Box profileBounds;
     BRepBndLib::Add(localProfile, profileBounds);
-    double minX, minY, minZ, maxX, maxY, maxZ;
-    profileBounds.Get(minX, minY, minZ, maxX, maxY, maxZ);
+    double minX = profileBounds.CornerMin().X();
     validateThreadRadii(minX, minX + length * taperSlope);
 
-    const double threadDepth = length;
-    const double helixLength = threadDepth;
-    const double helixAngle = Base::toDegrees(std::atan(taperSlope));
+    double threadDepth = length;
+    double helixLength = threadDepth;
+    double helixAngle = Base::toDegrees(std::atan(taperSlope));
 
     TopoDS_Shape helix
         = TopoShape().makeLongHelix(pitch, helixLength, majorRadius, helixAngle, leftHanded);
 
-    const gp_Pnt origin(0.0, 0.0, 0.0);
-    const gp_Dir helixAxis(0.0, 0.0, 1.0);
-    const gp_Dir rotationAxis(1.0, 0.0, 0.0);
+    gp_Pnt origin(0.0, 0.0, 0.0);
+    gp_Dir helixAxis(0.0, 0.0, 1.0);
+    gp_Dir rotationAxis(1.0, 0.0, 0.0);
 
     gp_Trsf mov;
     mov.SetRotation(gp_Ax1(origin, rotationAxis), std::numbers::pi);
-    const TopLoc_Location loc1(mov);
+    TopLoc_Location loc1(mov);
     helix.Move(loc1);
 
     rotateToNormal(helixAxis, zDir, helix);
@@ -675,7 +675,7 @@ TopoDS_Shape ThreadUtils::makeThread(
     if (!pipeShellBuilder.IsReady()) {
         throw Base::CADKernelError(QT_TRANSLATE_NOOP("Exception", "Error: Thread could not be built"));
     }
-    const TopoDS_Shape shell = pipeShellBuilder.Shape();
+    TopoDS_Shape shell = pipeShellBuilder.Shape();
 
     TopTools_ListOfShape simulatedSections;
     pipeShellBuilder.Simulate(2, simulatedSections);
@@ -697,15 +697,15 @@ TopoDS_Shape ThreadUtils::makeThread(
     if (!solidBuilder.IsDone()) {
         throw Base::CADKernelError(QT_TRANSLATE_NOOP("Exception", "Error: Result is not a solid"));
     }
-    TopoDS_Shape result = solidBuilder.Shape();
+    TopoDS_Shape solid = solidBuilder.Shape();
 
-    BRepClass3d_SolidClassifier solidClassifier(result);
+    BRepClass3d_SolidClassifier solidClassifier(solid);
     solidClassifier.PerformInfinitePoint(Precision::Confusion());
     if (solidClassifier.State() == TopAbs_IN) {
-        result.Reverse();
+        solid.Reverse();
     }
 
-    return result;
+    return solid;
 }
 
 
@@ -734,7 +734,7 @@ TopoDS_Face ThreadUtils::getSelectedFace(const App::PropertyLinkSub& faceProp)
         return TopoDS_Face();
     }
 
-    const TopoDS_Shape subShape = getSelectedSubShape(faceProp);
+    TopoDS_Shape subShape = getSelectedSubShape(faceProp);
     if (subShape.IsNull() || subShape.ShapeType() != TopAbs_FACE) {
         return TopoDS_Face();
     }
@@ -744,7 +744,7 @@ TopoDS_Face ThreadUtils::getSelectedFace(const App::PropertyLinkSub& faceProp)
 
 double ThreadUtils::getConicalAngle(const App::PropertyLinkSub& lateralFace)
 {
-    const TopoDS_Face face = getSelectedFace(lateralFace);
+    TopoDS_Face face = getSelectedFace(lateralFace);
     if (!face.IsNull()) {
         BRepAdaptor_Surface surface(face);
         if (surface.GetType() == GeomAbs_Cone) {
@@ -760,17 +760,17 @@ double ThreadUtils::getLateralFaceDiameter(
     const App::PropertyLinkSub& startPlane
 )
 {
-    const TopoDS_Face face = getSelectedFace(lateralFace);
-    const gp_Pnt point = getThreadStartPoint(lateralFace, startPlane);
-    const gp_Ax1 axis = getLateralFaceAxis(face);
+    TopoDS_Face face = getSelectedFace(lateralFace);
+    gp_Pnt point = getThreadStartPoint(lateralFace, startPlane);
+    gp_Ax1 axis = getLateralFaceAxis(face);
     BRepAdaptor_Surface surface(face);
     if (surface.GetType() == GeomAbs_Cylinder) {
         return 2.0 * surface.Cylinder().Radius();
     }
 
-    const gp_Cone cone = surface.Cone();
-    const double axialDistance = gp_Vec(axis.Location(), point).Dot(gp_Vec(axis.Direction()));
-    const double radius = cone.RefRadius() + axialDistance * std::tan(cone.SemiAngle());
+    gp_Cone cone = surface.Cone();
+    double axialDistance = gp_Vec(axis.Location(), point).Dot(gp_Vec(axis.Direction()));
+    double radius = cone.RefRadius() + axialDistance * std::tan(cone.SemiAngle());
     if (!std::isfinite(radius) || radius <= Precision::Confusion()) {
         throw Base::ValueError("Thread error: Invalid cone radius at the thread start.");
     }
@@ -779,7 +779,7 @@ double ThreadUtils::getLateralFaceDiameter(
 
 bool ThreadUtils::isConicalFace(const App::PropertyLinkSub& lateralFace) const
 {
-    const TopoDS_Face face = getSelectedFace(lateralFace);
+    TopoDS_Face face = getSelectedFace(lateralFace);
     return !face.IsNull() && BRepAdaptor_Surface(face).GetType() == GeomAbs_Cone;
 }
 
@@ -789,7 +789,7 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
         return false;
     }
 
-    const TopoDS_Face face = getSelectedFace(faceProp);
+    TopoDS_Face face = getSelectedFace(faceProp);
 
     if (face.IsNull()) {
         return false;
@@ -797,7 +797,7 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
 
     BRepAdaptor_Surface surface(face);
 
-    const GeomAbs_SurfaceType surfaceType = surface.GetType();
+    GeomAbs_SurfaceType surfaceType = surface.GetType();
 
 
     if (surfaceType != GeomAbs_Cylinder && surfaceType != GeomAbs_Cone) {
@@ -810,13 +810,13 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
 
     if (surfaceType == GeomAbs_Cylinder) {
 
-        const gp_Cylinder cylinder = surface.Cylinder();
+        gp_Cylinder cylinder = surface.Cylinder();
 
         axis = cylinder.Axis();
     }
     else if (surfaceType == GeomAbs_Cone) {
 
-        const gp_Cone cone = surface.Cone();
+        gp_Cone cone = surface.Cone();
 
         axis = cone.Axis();
     }
@@ -826,9 +826,9 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
 
     BRepTools::UVBounds(face, u1, u2, v1, v2);
 
-    const Standard_Real u = (u1 + u2) * 0.5;
+    Standard_Real u = (u1 + u2) * 0.5;
 
-    const Standard_Real v = (v1 + v2) * 0.5;
+    Standard_Real v = (v1 + v2) * 0.5;
 
     gp_Pnt point;
     gp_Vec du;
@@ -856,11 +856,11 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
 
     axisDirection.Normalize();
 
-    const gp_Vec axisToPoint(axis.Location(), point);
+    gp_Vec axisToPoint(axis.Location(), point);
 
-    const Standard_Real axialDistance = axisToPoint.Dot(axisDirection);
+    Standard_Real axialDistance = axisToPoint.Dot(axisDirection);
 
-    const gp_Pnt axisPoint = axis.Location().Translated(axisDirection * axialDistance);
+    gp_Pnt axisPoint = axis.Location().Translated(axisDirection * axialDistance);
 
     gp_Vec radial(axisPoint, point);
 
@@ -872,7 +872,7 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
     radial.Normalize();
 
 
-    const double dot = normal.Dot(radial);
+    double dot = normal.Dot(radial);
 
     constexpr double tolerance = 1e-9;
 
@@ -889,7 +889,7 @@ bool ThreadUtils::isInternalFace(const App::PropertyLinkSub& faceProp, const Top
 
 App::DocumentObjectExecReturn* ThreadUtils::validateParameters(const App::PropertyLinkSub& lateralFace)
 {
-    const TopoDS_Face threadedFace = getSelectedFace(lateralFace);
+    TopoDS_Face threadedFace = getSelectedFace(lateralFace);
 
     if (threadedFace.IsNull()) {
         return new App::DocumentObjectExecReturn(
@@ -897,7 +897,7 @@ App::DocumentObjectExecReturn* ThreadUtils::validateParameters(const App::Proper
         );
     }
 
-    const GeomAbs_SurfaceType surfaceType = BRepAdaptor_Surface(threadedFace).GetType();
+    GeomAbs_SurfaceType surfaceType = BRepAdaptor_Surface(threadedFace).GetType();
     if (surfaceType != GeomAbs_Cylinder && surfaceType != GeomAbs_Cone) {
         return new App::DocumentObjectExecReturn(
             QT_TRANSLATE_NOOP("Exception", "The selected face must be cylindrical or conical")
@@ -934,7 +934,7 @@ gp_Vec ThreadUtils::getThreadZAxis(const App::PropertyLinkSub& lateralFace, bool
         return gp_Vec(0.0, 0.0, 1.0);
     }
 
-    const TopoDS_Face face = getSelectedFace(lateralFace);
+    TopoDS_Face face = getSelectedFace(lateralFace);
     if (throwOnInvalid) {
         return gp_Vec(getLateralFaceAxis(face).Direction());
     }
@@ -957,7 +957,7 @@ static std::optional<double> findProjectionLength(
     const gp_Pnt& origin,
     const gp_Dir& zDir,
     bool findMax,
-    bool requirePositive
+    bool isPositiveOnly
 )
 {
     TopTools_IndexedMapOfShape vertices;
@@ -969,12 +969,12 @@ static std::optional<double> findProjectionLength(
     double bestProjection = findMax ? std::numeric_limits<double>::lowest()
                                     : std::numeric_limits<double>::max();
     bool found = false;
-    const gp_Vec axisDir(zDir);
+    gp_Vec axisDir(zDir);
 
     for (int i = 1; i <= vertices.Extent(); ++i) {
-        const gp_Pnt point = BRep_Tool::Pnt(TopoDS::Vertex(vertices(i)));
-        const double projection = gp_Vec(origin, point).Dot(axisDir);
-        if (requirePositive && projection <= Precision::Confusion()) {
+        gp_Pnt point = BRep_Tool::Pnt(TopoDS::Vertex(vertices(i)));
+        double projection = gp_Vec(origin, point).Dot(axisDir);
+        if (isPositiveOnly && projection <= Precision::Confusion()) {
             continue;
         }
         if (!found || (findMax ? projection > bestProjection : projection < bestProjection)) {
@@ -995,14 +995,14 @@ gp_Pnt ThreadUtils::getPointFromFace(
     bool atEnd
 ) const
 {
-    const TopoDS_Face face = getSelectedFace(lateralFace);
+    TopoDS_Face face = getSelectedFace(lateralFace);
 
     if (face.IsNull()) {
         throw Base::RuntimeError("Thread error: selected face is null");
     }
 
-    const gp_Pnt axisOrigin = getLateralFaceAxis(face).Location();
-    const std::optional<double> projection
+    gp_Pnt axisOrigin = getLateralFaceAxis(face).Location();
+    std::optional<double> projection
         = findProjectionLength(face, axisOrigin, zDir, atEnd, false);
     if (!projection) {
         throw Base::RuntimeError(
@@ -1014,7 +1014,7 @@ gp_Pnt ThreadUtils::getPointFromFace(
     return axisOrigin.Translated(*projection * gp_Vec(zDir));
 }
 
-static TopoDS_Shape makeThreadBaseVolume(
+static TopoDS_Shape makeSupportVolume(
     const gp_Ax2& axis,
     double firstRadius,
     double lastRadius,
@@ -1028,7 +1028,7 @@ static TopoDS_Shape makeThreadBaseVolume(
 }
 
 
-Part::TopoShape ThreadUtils::reduceExternalThreadBase(
+Part::TopoShape ThreadUtils::cutExternalBase(
     Part::TopoShape base,
     const App::PropertyLinkSub& lateralFace,
     double majorDiameter,
@@ -1048,15 +1048,15 @@ Part::TopoShape ThreadUtils::reduceExternalThreadBase(
     gp_Vec zDir = getThreadZAxis(lateralFace);
     zDir.Normalize();
 
-    const gp_Ax2 axis(startPoint, gp_Dir(zDir));
+    gp_Ax2 axis(startPoint, gp_Dir(zDir));
 
     const double majorRadius = majorDiameter / 2.0;
     const double minorRadius = minorDiameter / 2.0;
 
-    const double outerSlope = std::tan(getConicalAngle(lateralFace));
-    const double innerSlope = outerSlope;
-    const double outerEndRadius = majorRadius + length * outerSlope;
-    const double innerEndRadius = minorRadius + length * innerSlope;
+    double outerSlope = std::tan(getConicalAngle(lateralFace));
+    double innerSlope = outerSlope;
+    double outerEndRadius = majorRadius + length * outerSlope;
+    double innerEndRadius = minorRadius + length * innerSlope;
     validateThreadRadii(majorRadius, outerEndRadius);
     validateThreadRadii(minorRadius, innerEndRadius);
     if (innerEndRadius >= outerEndRadius - Precision::Confusion()) {
@@ -1065,8 +1065,8 @@ Part::TopoShape ThreadUtils::reduceExternalThreadBase(
         );
     }
 
-    const TopoDS_Shape outer = makeThreadBaseVolume(axis, majorRadius, outerEndRadius, length);
-    const TopoDS_Shape inner = makeThreadBaseVolume(axis, minorRadius, innerEndRadius, length);
+    TopoDS_Shape outer = makeSupportVolume(axis, majorRadius, outerEndRadius, length);
+    TopoDS_Shape inner = makeSupportVolume(axis, minorRadius, innerEndRadius, length);
 
     FCBRepAlgoAPI_Cut ring(outer, inner);
     ring.Build();
@@ -1094,9 +1094,9 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
     }
 
     const std::vector<std::string>& subs = prop.getSubValues();
-    const bool isPoint = obj->isDerivedFrom<App::Point>() || obj->isDerivedFrom<PartDesign::Point>();
-    const bool isLine = obj->isDerivedFrom<App::Line>() || obj->isDerivedFrom<PartDesign::Line>();
-    const bool isPlane = obj->isDerivedFrom<App::Plane>() || obj->isDerivedFrom<PartDesign::Plane>();
+    bool isPoint = obj->isDerivedFrom<App::Point>() || obj->isDerivedFrom<PartDesign::Point>();
+    bool isLine = obj->isDerivedFrom<App::Line>() || obj->isDerivedFrom<PartDesign::Line>();
+    bool isPlane = obj->isDerivedFrom<App::Plane>() || obj->isDerivedFrom<PartDesign::Plane>();
 
     if (isPoint || isLine || isPlane) {
         const auto* geo = freecad_cast<const App::GeoFeature*>(obj);
@@ -1104,8 +1104,8 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
             return TopoDS_Shape();
         }
 
-        const Base::Placement trsf = geo->Placement.getValue();
-        const gp_Pnt pnt = Base::convertTo<gp_Pnt>(trsf.getPosition());
+        Base::Placement trsf = geo->Placement.getValue();
+        gp_Pnt pnt = Base::convertTo<gp_Pnt>(trsf.getPosition());
 
         if (isPoint) {
             BRepBuilderAPI_MakeVertex mkVertex(pnt);
@@ -1114,7 +1114,7 @@ TopoDS_Shape ThreadUtils::getSelectedSubShape(const App::PropertyLinkSub& prop)
 
         Base::Vector3d dir(0, 0, 1);
         trsf.getRotation().multVec(dir, dir);
-        const gp_Dir axisDir = Base::convertTo<gp_Dir>(dir);
+        gp_Dir axisDir = Base::convertTo<gp_Dir>(dir);
 
         if (isLine) {
             BRepBuilderAPI_MakeEdge mkEdge(gp_Lin(pnt, axisDir), -1000.0, 1000.0);
@@ -1160,7 +1160,7 @@ std::vector<gp_Pnt> ThreadUtils::findLineCurveIntersections(
 
     GeomAPI_ExtremaCurveCurve extrema(geomLine, geomCurve);
 
-    const Standard_Integer nbExtrema = extrema.NbExtrema();
+    Standard_Integer nbExtrema = extrema.NbExtrema();
     const double tolerance = Precision::Confusion() * 10.0;
 
     for (Standard_Integer i = 1; i <= nbExtrema; ++i) {
@@ -1170,19 +1170,19 @@ std::vector<gp_Pnt> ThreadUtils::findLineCurveIntersections(
 
         extrema.Points(i, linePoint, curvePoint);
 
-        const double distance = linePoint.Distance(curvePoint);
+        double distance = linePoint.Distance(curvePoint);
 
         if (distance <= tolerance) {
-            bool alreadyExists = false;
+            bool isDuplicate = false;
 
             for (const gp_Pnt& existing : intersections) {
                 if (existing.Distance(curvePoint) <= tolerance) {
-                    alreadyExists = true;
+                    isDuplicate = true;
                     break;
                 }
             }
 
-            if (!alreadyExists) {
+            if (!isDuplicate) {
                 intersections.push_back(curvePoint);
             }
         }
@@ -1199,11 +1199,11 @@ gp_Pnt ThreadUtils::getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& 
     const gp_Pnt& planeOrigin = plane.Location();
     const gp_Dir& planeNormal = plane.Axis().Direction();
 
-    const double dx = planeOrigin.X() - lineOrigin.X();
-    const double dy = planeOrigin.Y() - lineOrigin.Y();
-    const double dz = planeOrigin.Z() - lineOrigin.Z();
+    double dx = planeOrigin.X() - lineOrigin.X();
+    double dy = planeOrigin.Y() - lineOrigin.Y();
+    double dz = planeOrigin.Z() - lineOrigin.Z();
 
-    const double denominator = planeNormal.X() * lineDir.X() + planeNormal.Y() * lineDir.Y()
+    double denominator = planeNormal.X() * lineDir.X() + planeNormal.Y() * lineDir.Y()
         + planeNormal.Z() * lineDir.Z();
 
     if (Abs(denominator) <= Precision::Angular()) {
@@ -1212,13 +1212,13 @@ gp_Pnt ThreadUtils::getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& 
         );
     }
 
-    const double numerator = planeNormal.X() * dx + planeNormal.Y() * dy + planeNormal.Z() * dz;
+    double numerator = planeNormal.X() * dx + planeNormal.Y() * dy + planeNormal.Z() * dz;
 
-    const double t = numerator / denominator;
+    double t = numerator / denominator;
 
-    const gp_Pnt intersection = lineOrigin.Translated(gp_Vec(lineDir) * t);
+    gp_Pnt intersection = lineOrigin.Translated(gp_Vec(lineDir) * t);
 
-    const double distanceToPlane = plane.Distance(intersection);
+    double distanceToPlane = plane.Distance(intersection);
 
     return intersection;
 }
@@ -1226,14 +1226,14 @@ gp_Pnt ThreadUtils::getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& 
 gp_Pnt ThreadUtils::findAxisIntersection(
     const TopoDS_Shape& shape,
     const gp_Ax1& axis,
-    bool forwardFromOrigin
+    bool isForwardFromOrigin
 )
 {
-    const gp_Lin axisLine(axis);
+    gp_Lin axisLine(axis);
 
     switch (shape.ShapeType()) {
         case TopAbs_VERTEX: {
-            const gp_Pnt pt = BRep_Tool::Pnt(TopoDS::Vertex(shape));
+            gp_Pnt pt = BRep_Tool::Pnt(TopoDS::Vertex(shape));
             if (axisLine.Distance(pt) > Precision::Confusion() * 10) {
                 throw Base::ValueError(
                     QT_TRANSLATE_NOOP("Exception", "Selected point does not lie on the thread axis.")
@@ -1244,13 +1244,13 @@ gp_Pnt ThreadUtils::findAxisIntersection(
 
         case TopAbs_EDGE: {
             BRepAdaptor_Curve curveAdaptor(TopoDS::Edge(shape));
-            const std::vector<gp_Pnt> intersections
+            std::vector<gp_Pnt> intersections
                 = findLineCurveIntersections(axisLine, curveAdaptor);
 
             if (intersections.empty()) {
                 throw Base::ValueError("Selected edge does not intersect the thread axis.");
             }
-            if (!forwardFromOrigin) {
+            if (!isForwardFromOrigin) {
                 return intersections.front();
             }
 
@@ -1258,7 +1258,7 @@ gp_Pnt ThreadUtils::findAxisIntersection(
             double minDistance = std::numeric_limits<double>::max();
             bool found = false;
             for (const gp_Pnt& pnt : intersections) {
-                const double dist = gp_Vec(axis.Location(), pnt).Dot(gp_Vec(axis.Direction()));
+                double dist = gp_Vec(axis.Location(), pnt).Dot(gp_Vec(axis.Direction()));
                 if (dist > Precision::Confusion() && dist < minDistance) {
                     minDistance = dist;
                     bestPoint = pnt;
@@ -1274,7 +1274,7 @@ gp_Pnt ThreadUtils::findAxisIntersection(
         }
 
         case TopAbs_FACE: {
-            const TopoDS_Face face = TopoDS::Face(shape);
+            TopoDS_Face face = TopoDS::Face(shape);
             BRepAdaptor_Surface surfAdaptor(face);
 
             if (surfAdaptor.GetType() == GeomAbs_Plane) {
@@ -1292,17 +1292,17 @@ gp_Pnt ThreadUtils::findAxisIntersection(
             gp_Pnt bestPoint;
             double minDistance = std::numeric_limits<double>::max();
             for (int i = 1; i <= intersector.NbPnt(); ++i) {
-                const gp_Pnt pnt = intersector.Pnt(i);
-                const double dist = forwardFromOrigin
+                gp_Pnt pnt = intersector.Pnt(i);
+                double dist = isForwardFromOrigin
                     ? gp_Vec(axis.Location(), pnt).Dot(gp_Vec(axis.Direction()))
                     : pnt.Distance(axis.Location());
 
-                if ((!forwardFromOrigin || dist > Precision::Confusion()) && dist < minDistance) {
+                if ((!isForwardFromOrigin || dist > Precision::Confusion()) && dist < minDistance) {
                     minDistance = dist;
                     bestPoint = pnt;
                 }
             }
-            if (forwardFromOrigin && minDistance == std::numeric_limits<double>::max()) {
+            if (isForwardFromOrigin && minDistance == std::numeric_limits<double>::max()) {
                 throw Base::ValueError(
                     "Selected end surface does not intersect the thread axis ahead of the start."
                 );
@@ -1312,7 +1312,7 @@ gp_Pnt ThreadUtils::findAxisIntersection(
     }
 
     throw Base::ValueError(
-        forwardFromOrigin
+        isForwardFromOrigin
             ? "Invalid end object selected for thread calculation."
             : "Invalid start object selected for thread calculation."
     );
@@ -1323,13 +1323,13 @@ gp_Pnt ThreadUtils::getThreadStartPoint(
     const App::PropertyLinkSub& startPlane
 )
 {
-    const gp_Dir axisDir(getThreadZAxis(lateralFace));
-    const gp_Pnt axisOrigin = getPointFromFace(lateralFace, axisDir, false);
+    gp_Dir axisDir(getThreadZAxis(lateralFace));
+    gp_Pnt axisOrigin = getPointFromFace(lateralFace, axisDir, false);
     if (!startPlane.getValue()) {
         return axisOrigin;
     }
 
-    const TopoDS_Shape shape = getSelectedSubShape(startPlane);
+    TopoDS_Shape shape = getSelectedSubShape(startPlane);
     if (shape.IsNull()) {
         return axisOrigin;
     }
@@ -1343,12 +1343,12 @@ double ThreadUtils::getUpToGeometryLength(
     const App::PropertyLinkSub& startPlane
 )
 {
-    const gp_Dir axisDir(getThreadZAxis(lateralFace));
-    const gp_Pnt startPoint = getThreadStartPoint(lateralFace, startPlane);
-    const TopoDS_Shape shape = upToGeometry.getValue()
+    gp_Dir axisDir(getThreadZAxis(lateralFace));
+    gp_Pnt startPoint = getThreadStartPoint(lateralFace, startPlane);
+    TopoDS_Shape shape = upToGeometry.getValue()
         ? getSelectedSubShape(upToGeometry)
         : TopoDS_Shape();
-    const gp_Pnt endPoint = shape.IsNull()
+    gp_Pnt endPoint = shape.IsNull()
         ? getPointFromFace(lateralFace, axisDir, true)
         : findAxisIntersection(shape, gp_Ax1(startPoint, axisDir), true);
 
@@ -1359,14 +1359,14 @@ double ThreadUtils::getUpToFirstLength(
     const App::PropertyLinkSub& lateralFace,
     const App::PropertyLinkSub& startFace,
     Part::TopoShape base,
-    const double majorRadius
+    double majorRadius
 )
 {
     gp_Vec zDirVec = getThreadZAxis(lateralFace);
     zDirVec.Normalize();
-    const gp_Dir zDir(zDirVec);
+    gp_Dir zDir(zDirVec);
 
-    const gp_Pnt startPoint = getThreadStartPoint(lateralFace, startFace);
+    gp_Pnt startPoint = getThreadStartPoint(lateralFace, startFace);
 
     double guideLength = 1.0e6;
     if (!base.isNull()) {
@@ -1379,17 +1379,17 @@ double ThreadUtils::getUpToFirstLength(
         guideLength = 1.0e6;
     }
 
-    const gp_Ax2 axis(startPoint, zDir);
+    gp_Ax2 axis(startPoint, zDir);
 
     validateThreadRadii(majorRadius, majorRadius);
-    const double radialSlope = std::tan(getConicalAngle(lateralFace));
+    double radialSlope = std::tan(getConicalAngle(lateralFace));
     if (radialSlope < 0.0) {
         guideLength = std::min(guideLength, majorRadius / -radialSlope);
     }
 
-    const double endRadius = std::max(0.0, majorRadius + guideLength * radialSlope);
-    const TopoDS_Shape guideShape
-        = makeThreadBaseVolume(axis, majorRadius, endRadius, guideLength);
+    double endRadius = std::max(0.0, majorRadius + guideLength * radialSlope);
+    TopoDS_Shape guideShape
+        = makeSupportVolume(axis, majorRadius, endRadius, guideLength);
 
     if (guideShape.IsNull()) {
         Base::Console().error("getUpToFirstLength: guideShape is null!\n");
@@ -1427,18 +1427,18 @@ TopoDS_Shape ThreadUtils::trimThreadEnds(
         );
     }
 
-    const gp_Pnt minCorner = threadBounds.CornerMin();
-    const gp_Pnt maxCorner = threadBounds.CornerMax();
+    gp_Pnt minCorner = threadBounds.CornerMin();
+    gp_Pnt maxCorner = threadBounds.CornerMax();
 
-    const gp_Pnt trimmingOrigin = axis.Location().Translated(gp_Vec(axis.Direction()) * trimmingEnd);
-    const gp_Dir trimmingDirection = axis.Direction().Reversed();
-    const gp_Lin trimmingAxis(trimmingOrigin, trimmingDirection);
+    gp_Pnt trimmingOrigin = axis.Location().Translated(gp_Vec(axis.Direction()) * trimmingEnd);
+    gp_Dir trimmingDirection = axis.Direction().Reversed();
+    gp_Lin trimmingAxis(trimmingOrigin, trimmingDirection);
 
     double trimmingRadius = 0.0;
     for (int xIndex = 0; xIndex < 2; ++xIndex) {
         for (int yIndex = 0; yIndex < 2; ++yIndex) {
             for (int zIndex = 0; zIndex < 2; ++zIndex) {
-                const gp_Pnt corner(
+                gp_Pnt corner(
                     xIndex == 0 ? minCorner.X() : maxCorner.X(),
                     yIndex == 0 ? minCorner.Y() : maxCorner.Y(),
                     zIndex == 0 ? minCorner.Z() : maxCorner.Z()

@@ -72,11 +72,11 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
         bool isConical {false};
         bool isInternalOnly {false};
         bool isExternalOnly {false};
-        bool pitchSelectable {true};
-        bool allowsLeftHand {true};
+        bool isPitchSelectable {true};
+        bool hasLeftHand {true};
         std::string rTypeOf;
         std::string decimalOf;
-        bool seriesFirst {false};
+        bool isSeriesFirst {false};
         std::vector<std::string> sizes;
         std::vector<std::string> minorDiameters;
         std::vector<std::string> pitches;
@@ -87,20 +87,20 @@ static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
         std::vector<std::string> series;
         std::vector<std::string> seriesNames;
         std::string standard;
-        bool customPitch {false};
+        bool hasCustomPitch {false};
         std::string pitchUnit {"mm"};
-        bool customSize {false};
+        bool hasCustomSize {false};
         std::string customSizeUnit {"mm"};
         std::string customSeriesDesignation;
         Profile profile;
         Profile externalProfile;
         bool hasTruncatedDefault {false};
-        bool truncatedDefault {false};
+        bool isTruncatedByDefault {false};
         Profile truncatedProfile;
 
-        bool supportsTruncation() const;
-        double truncationDiameterOffset(double pitch) const;
-        bool rowMatchesSeries(size_t row, const std::string& seriesName) const;
+        bool canTruncate() const;
+        double getTruncationOffset(double pitch) const;
+        bool matchesSeries(size_t row, const std::string& seriesName) const;
     };
 
 class PartDesignExport ThreadManager
@@ -115,75 +115,78 @@ public:
     };
 
     static constexpr double threadDefinitionTolerance = 0.001;
+    static constexpr double whitworthTriangleHeightFactor = 0.960491;
+    static constexpr double whitworthArcRadiusFactor = 0.137329;
+    static constexpr double whitworthTangentOffsetFactor = 0.58284013094;
     static bool isWhitworthThread(const std::string& threadType);
     static const ThreadDefinition::Profile* selectThreadProfile(
         const ThreadDefinition& definition,
         bool isInternalThread,
-        bool truncated
+        bool isTruncated
     );
 
-    std::vector<double> getThreadDiameterValues(const int threadType) const;
-    std::vector<std::string> getThreadDiameterLabels(const int threadType) const;
+    std::vector<double> getThreadSizeValues(int threadType) const;
+    std::vector<std::string> getThreadSizeLabels(int threadType) const;
     double getMinorDiameter(
-        const int threadType,
-        const int size,
-        const int pitch,
+        int threadType,
+        int size,
+        int pitch,
         const std::string& series = {},
         const CustomThreadValues& custom = {}
     ) const;
-    struct ResolvedThreadSelection
+    struct ThreadInfo
     {
         const ThreadDefinition* definition {nullptr};
         std::optional<size_t> row;
         double majorDiameter {0.0};
         double pitch {0.0};
-        bool customPitch {false};
+        bool hasCustomPitch {false};
         int sizeIndex {-1};
         int pitchIndex {-1};
         double minorDiameter {0.0};
     };
 
     double getSupportDiameter(
-        const ResolvedThreadSelection& selection,
-        const bool isInternalThread,
-        const bool truncated = false
+        const ThreadInfo& threadInfo,
+        bool isInternalThread,
+        bool isTruncated = false
     ) const;
     double getMajorDiameterForMinor(
-        const int threadType,
-        const double minorDiameter,
-        const double pitch,
-        const bool truncated = false
+        int threadType,
+        double minorDiameter,
+        double pitch,
+        bool isTruncated = false
     ) const;
     std::vector<std::string> getThreadPitches(
-        const int threadType,
-        const int threadDiameter,
+        int threadType,
+        int threadDiameter,
         const std::string& series = {}
     ) const;
     double getThreadPitch(
-        const int threadType,
-        const int threadDiameter,
-        const int threadPitch,
+        int threadType,
+        int threadDiameter,
+        int threadPitch,
         const std::string& series = {},
         const CustomThreadValues& custom = {}
     ) const;
     std::vector<std::string> getThreadSeriesForSize(
-        const int threadType,
-        const int threadDiameter
+        int threadType,
+        int threadDiameter
     ) const;
-    std::vector<std::string> getThreadClasses(const int threadType, const bool isInternal) const;
+    std::vector<std::string> getThreadClasses(int threadType, bool isInternal) const;
     const ThreadDefinition& getThreadDefinition(const App::PropertyEnumeration& threadType) const;
     const ThreadDefinition* findThreadDefinition(int threadType) const;
     const ThreadDefinition* findSeries(int threadType) const;
-    std::string getThreadStandardName(const int threadType) const;
+    std::string getThreadStandardName(int threadType) const;
     int findRelatedType(int threadType, RelationType kind, bool findBase) const;
-    double roundCustomThreadSize(const int threadType, const double size) const;
-    std::vector<int> getThreadTypeGroupMembers(const int threadType) const;
-    std::vector<int> getThreadSeriesGroupMembers(const int threadType) const;
+    double roundCustomThreadSize(int threadType, double size) const;
+    std::vector<int> getTypeGroupMembers(int threadType) const;
+    std::vector<int> getSeriesGroupMembers(int threadType) const;
     std::string getThreadDesignations(
-        const ResolvedThreadSelection& selection,
-        const bool isLeftHanded,
+        const ThreadInfo& threadInfo,
+        bool isLeftHanded,
         const std::string& threadClass,
-        const bool truncated = false
+        bool isTruncated = false
     ) const;
 
     static const char* ThreadTypeEnums[];
@@ -200,16 +203,16 @@ public:
     std::vector<std::string> getThreadTypeEnums() const;
     std::vector<std::string> getThreadTypeNameEnums() const;
 
-    int findNearestThreadSize(const int threadType, const double size) const;
-    ResolvedThreadSelection findNearestMinorThreadSize(
-        const int threadType,
-        const double diameter,
+    int findNearestThreadSize(int threadType, double size) const;
+    ThreadInfo findNearestMinorThreadSize(
+        int threadType,
+        double diameter,
         const std::string& series = {},
-        const std::optional<double>& customPitch = std::nullopt,
-        const bool truncated = false
+        const std::optional<double>& customPitchValue = std::nullopt,
+        bool isTruncated = false
     ) const;
 
-    ResolvedThreadSelection resolveThreadSelection(
+    ThreadInfo getThreadInfo(
         int threadType,
         int sizeIndex,
         int pitchIndex,
@@ -219,10 +222,10 @@ public:
     double getThreadClassClearance(double pitch, const App::PropertyEnumeration& threadClass) const;
     static std::string formatTrimmedDecimal(double value, int maxDecimals);
 private:
-    static std::vector<double> getThreadDiameterValues(const ThreadDefinition& definition);
+    static std::vector<double> getThreadSizeValues(const ThreadDefinition& definition);
     std::vector<std::pair<double, size_t>> getThreadPitchRows(
-        const int threadType,
-        const int threadDiameter,
+        int threadType,
+        int threadDiameter,
         const std::string& series
     ) const;
     std::optional<double> estimateKnownMinorDiameter(
@@ -233,42 +236,42 @@ private:
     double getMinorDiameterForRow(
         const ThreadDefinition& definition,
         size_t row,
-        bool preferExternalProfile
+        bool isExternal
     ) const;
     double getMinorDiameterForRow(
         const ThreadDefinition& definition,
         size_t row,
         double majorDiameter,
         double pitch,
-        bool preferExternalProfile
+        bool isExternal
     ) const;
     int findDefinitionIndex(const std::string& id) const;
     double computeMinorDiameter(
         const ThreadDefinition& definition,
         double majorDiameter,
         double pitch,
-        bool preferExternalProfile
+        bool isExternal
     ) const;
-    double getMinorDiameterForSelection(
-        const ResolvedThreadSelection& selection,
-        bool preferExternalProfile
+    double getMinorDiameter(
+        const ThreadInfo& threadInfo,
+        bool isExternal
     ) const;
     std::string buildThreadDesignation(
-        const ResolvedThreadSelection& selection,
-        const bool isLeftHanded,
+        const ThreadInfo& threadInfo,
+        bool isLeftHanded,
         const std::string& threadClass
     ) const;
-    const ThreadDefinition& checkedThreadDefinition(int threadType) const;
+    const ThreadDefinition& checkThreadDefinition(int threadType) const;
     static bool isAnsiPipeThread(const std::string& threadType);
     static bool isUnifiedThread(const std::string& threadType, bool includeRType = true);
-    static bool designatesTruncation(const std::string& threadType);
+    static bool hasTruncatedDesignation(const std::string& threadType);
     static std::string toLower(std::string text);
     static std::string formatNumber(double value);
     static bool isPositiveFinite(const std::optional<double>& value);
     static std::string formatThreadsPerInch(double pitch, bool isCustom);
     static std::string formatMixedFraction(double inches);
     static double parseThreadValue(const std::string& value);
-    static std::string sanitizeSpreadsheetText(std::string text, bool lower);
+    static std::string filterSpreadsheetText(std::string text, bool lower);
     static double getSignedProfileArea(const TopoDS_Wire& wire);
     static std::optional<ThreadDefinition> findMetadata(App::Document* doc);
     static void findSpreadsheets(App::Document* doc, ThreadDefinition& definition);

@@ -146,7 +146,7 @@ void ViewProviderThread::updateData(const App::Property* prop)
         || prop == &thread->LateralFace
         || prop == &thread->StartPlane || prop == &thread->UpToGeometry
         || prop == &thread->DepthType || prop == &thread->Depth || prop == &thread->Diameter
-        || prop == &thread->ThreadSize || prop == &thread->ThreadSizePitch
+        || prop == &thread->ThreadSize || prop == &thread->ThreadPitch
         || prop == &thread->ThreadType || prop == &thread->Shape) {
         if (thread->getParents().empty()) {
             return;
@@ -196,7 +196,7 @@ void ViewProviderThread::updatePreview()
     PartGui::ViewProviderPreviewExtension::updatePreview();
 
     auto* thread = getObject<PartDesign::Thread>();
-    Part::TopoShape reducedBase = thread ? thread->getReducedBasePreviewShape() : Part::TopoShape();
+    Part::TopoShape reducedBase = thread ? thread->getPreviewBaseShape() : Part::TopoShape();
     PartGui::ViewProviderPartExt::setupCoinGeometry(
         reducedBase.getShape(),
         pcReducedBasePreview,
@@ -250,7 +250,7 @@ void ViewProviderThread::syncExternalPreviewVisibility()
     auto* thread = getObject<PartDesign::Thread>();
     const bool replaceBase = thread && isPreviewEnabled() && !Visibility.getValue()
         && thread->ModelThread.getValue() && !thread->IsInternal.getValue()
-        && !thread->getReducedBasePreviewShape().isNull();
+        && !thread->getPreviewBaseShape().isNull();
 
     pcReducedBaseToggle->on = replaceBase;
 

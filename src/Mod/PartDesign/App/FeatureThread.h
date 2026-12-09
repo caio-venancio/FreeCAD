@@ -63,7 +63,7 @@ public:
     App::PropertyEnumeration ThreadTypeName;
     App::PropertyEnumeration ThreadSize;
     App::PropertyEnumeration ThreadSeries;
-    App::PropertyEnumeration ThreadSizePitch;
+    App::PropertyEnumeration ThreadPitch;
     App::PropertyEnumeration ThreadClass;
     App::PropertyEnumeration ThreadFit;
     App::PropertyEnumeration DepthType;
@@ -108,7 +108,7 @@ public:
 
     double getThreadPitch() const;
     gp_Dir getThreadNormal() const;
-    const Part::TopoShape& getReducedBasePreviewShape() const;
+    const Part::TopoShape& getPreviewBaseShape() const;
 
     const ThreadManager& getThreadManager() const
     {
@@ -129,13 +129,13 @@ private:
     void updateThreadDesignation();
     void updateThreadClasses();
     void updateThreadSeries();
-    void updateThreadSizePitches();
+    void updateThreadPitches();
     void updateProperties();
     void roundCustomThreadSize();
-    void syncThreadTypeName();
-    void seedCustomThreadValues();
+    void updateThreadTypeName();
+    void initCustomThreadValues();
     std::string getThreadSeriesName() const;
-    double computeClearance(double pitch) const;
+    double getThreadClassClearance() const;
     ThreadExtent resolveThreadExtent(
         const Part::TopoShape& base,
         double& faceHeight,

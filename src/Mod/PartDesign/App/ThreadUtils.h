@@ -47,9 +47,9 @@ public:
 
     struct ThreadParameters
     {
-        ThreadManager::ResolvedThreadSelection selection;
+        ThreadManager::ThreadInfo threadInfo;
         bool isInternal {false};
-        bool truncated {false};
+        bool isTruncated {false};
         double clearance {0.0};
         double usefulLength {0.0};
         double faceSlope {0.0};
@@ -81,7 +81,7 @@ public:
         bool atEnd
     ) const;
     /// Major/minor diameters are measured at startPoint; length follows the face axis.
-    Part::TopoShape reduceExternalThreadBase(
+    Part::TopoShape cutExternalBase(
         Part::TopoShape base,
         const App::PropertyLinkSub& lateralFace,
         double majorDiameter,
@@ -102,7 +102,7 @@ public:
     void getThreadEndTrims(
         ThreadParameters& params,
         double supportDiameter,
-        bool referenceAtStart = false
+        bool isReferenceAtStart = false
     ) const;
     double getUpToGeometryLength(
         const App::PropertyLinkSub& upToGeometry,
@@ -140,14 +140,14 @@ private:
         double majorRadius,
         const gp_Ax2& axis
     ) const;
-    Part::TopoShape makeLegacyThreadProfile(
+    Part::TopoShape makeLegacyProfile(
         const std::string& threadType,
         double majorRadius,
         double pitch,
         const gp_Vec& xDir,
         const gp_Vec& zDir
     ) const;
-    Part::TopoShape makeExtendedWhitworthThreadProfile(
+    Part::TopoShape makeWhitworthProfile(
         double majorRadius,
         double pitch,
         const gp_Vec& xDir,
@@ -159,7 +159,7 @@ private:
     gp_Pnt findAxisIntersection(
         const TopoDS_Shape& shape,
         const gp_Ax1& axis,
-        bool forwardFromOrigin
+        bool isForwardFromOrigin
     );
     static TopoDS_Face getSelectedFace(const App::PropertyLinkSub& faceProp);
     static TopoDS_Shape getSelectedSubShape(const App::PropertyLinkSub& prop);

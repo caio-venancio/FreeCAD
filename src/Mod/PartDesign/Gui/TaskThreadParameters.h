@@ -89,7 +89,7 @@ protected:
     void populateTruncatedCheck();
     void populateSizeTypeCombo();
     bool isSizeTypeAvailable() const;
-    void arrangeThreadTypeRows(bool seriesFirst);
+    void arrangeThreadTypeRows(bool isSeriesFirst);
     int findNearestSizeIndex(int threadType, double diameter) const;
     void populateSizeCombo();
     void populateSeriesCombo();
@@ -106,7 +106,7 @@ private Q_SLOTS:
     void threadSizeTypeChanged(int index);
     void threadSizeChanged(int index);
     void threadSeriesChanged(int index);
-    void threadSizePitchChanged(int index);
+    void threadPitchChanged(int index);
     void customThreadSizeChanged(double value);
     void customThreadPitchChanged(double value);
     void depthChanged(double value);
