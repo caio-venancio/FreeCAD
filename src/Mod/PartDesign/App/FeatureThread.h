@@ -22,23 +22,15 @@
  *                                                                          *
  ***************************************************************************/
 
-
 #pragma once
 
-
-#include <App/PropertyStandard.h>
 #include <App/PropertyUnits.h>
 
-#include <gp_Dir.hxx>
-#include <gp_Pnt.hxx>
-
 #include "FeatureDressUp.h"
-#include "ThreadManager.h"
 #include "ThreadUtils.h"
 
 namespace PartDesign
 {
-
 class PartDesignExport Thread: public DressUp
 {
     PROPERTY_HEADER_WITH_OVERRIDE(PartDesign::Thread);
@@ -136,11 +128,7 @@ private:
     void initCustomThreadValues();
     std::string getThreadSeriesName() const;
     double getThreadClassClearance() const;
-    ThreadExtent resolveThreadExtent(
-        const Part::TopoShape& base,
-        double& faceHeight,
-        double& startOffset
-    );
+    ThreadExtent resolveThreadExtent(const Part::TopoShape& base, double& faceHeight, double& startOffset);
     static constexpr double supportDiameterTolerance = 0.001;
     ThreadManager threadManager;
     ThreadUtils threadUtils {&threadManager};

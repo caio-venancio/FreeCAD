@@ -464,8 +464,7 @@ TEST_F(ThreadTest, ThreadProfileLoaderReadsOptionalExternalProfile)
 
     using Status = PartDesign::ThreadDefinition::ProfileStatus;
     ASSERT_EQ(definition.profile.status, Status::Valid) << definition.profile.error;
-    ASSERT_EQ(definition.externalProfile.status, Status::Valid)
-        << definition.externalProfile.error;
+    ASSERT_EQ(definition.externalProfile.status, Status::Valid) << definition.externalProfile.error;
     ASSERT_FALSE(definition.externalProfile.wire.isNull());
     EXPECT_NEAR(definition.externalProfile.minX, -0.8, 1e-9);
 }

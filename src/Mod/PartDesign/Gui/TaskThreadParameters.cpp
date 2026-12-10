@@ -140,19 +140,9 @@ TaskThreadParameters::TaskThreadParameters(ViewProviderDressUp* threadView, QWid
         &TaskThreadParameters::threadStyleChanged
     );
 
-    connect(
-        ui->rTypeCheck,
-        &QCheckBox::toggled,
-        this,
-        &TaskThreadParameters::threadRTypeChanged
-    );
+    connect(ui->rTypeCheck, &QCheckBox::toggled, this, &TaskThreadParameters::threadRTypeChanged);
 
-    connect(
-        ui->truncatedCheck,
-        &QCheckBox::toggled,
-        this,
-        &TaskThreadParameters::threadTruncatedChanged
-    );
+    connect(ui->truncatedCheck, &QCheckBox::toggled, this, &TaskThreadParameters::threadTruncatedChanged);
 
     connect(
         ui->sizeTypeCombo,
@@ -493,11 +483,8 @@ void TaskThreadParameters::threadRTypeChanged(bool checked)
 
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    const int rTypeBase = manager.findRelatedType(
-        currentType,
-        PartDesign::ThreadManager::RelationType::RType,
-        true
-    );
+    const int rTypeBase
+        = manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::RType, true);
     int threadType = -1;
     if (checked && rTypeBase < 0) {
         threadType = manager.findRelatedType(
@@ -560,11 +547,7 @@ void TaskThreadParameters::threadSizeTypeChanged(int index)
             false
         );
         if (threadType < 0
-            && manager.findRelatedType(
-                   currentType,
-                   PartDesign::ThreadManager::RelationType::Decimal,
-                   true
-               )
+            && manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, true)
                 < 0
             && manager.findThreadDefinition(currentType)) {
             for (const int member : manager.getSeriesGroupMembers(currentType)) {
@@ -682,25 +665,13 @@ void TaskThreadParameters::threadSeriesChanged(int index)
         }
 
         int customType = currentType;
-        if (manager.findRelatedType(
-                currentType,
-                PartDesign::ThreadManager::RelationType::Decimal,
-                true
-            )
+        if (manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, true)
                 < 0
-            && manager.findRelatedType(
-                   currentType,
-                   PartDesign::ThreadManager::RelationType::Decimal,
-                   false
-               )
+            && manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, false)
                 < 0
             && manager.findThreadDefinition(currentType)) {
             for (const int member : manager.getSeriesGroupMembers(currentType)) {
-                if (manager.findRelatedType(
-                        member,
-                        PartDesign::ThreadManager::RelationType::Decimal,
-                        false
-                    )
+                if (manager.findRelatedType(member, PartDesign::ThreadManager::RelationType::Decimal, false)
                     >= 0) {
                     customType = member;
                     break;
@@ -745,7 +716,7 @@ void TaskThreadParameters::threadSeriesChanged(int index)
         thread->ThreadType.setValue(threadType);
     }
     const int sizeIndex = isSeriesFirst ? findNearestSizeIndex(threadType, diameter)
-                                      : findSizeIndex(threadType, diameter);
+                                        : findSizeIndex(threadType, diameter);
     if (sizeIndex >= 0 && sizeIndex != thread->ThreadSize.getValue()) {
         thread->ThreadSize.setValue(sizeIndex);
     }
@@ -900,16 +871,10 @@ void TaskThreadParameters::populateStandardCombo()
     const auto& manager = thread->getThreadManager();
     const std::vector<std::string> names = thread->ThreadTypeName.getEnumVector();
     const int currentType = thread->ThreadType.getValue();
-    const int currentBase = manager.findRelatedType(
-        currentType,
-        PartDesign::ThreadManager::RelationType::RType,
-        true
-    );
-    const int currentDecimalBase = manager.findRelatedType(
-        currentType,
-        PartDesign::ThreadManager::RelationType::Decimal,
-        true
-    );
+    const int currentBase
+        = manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::RType, true);
+    const int currentDecimalBase
+        = manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, true);
     int selected = -1;
     int sameGroupItem = -1;
     std::vector<int> groupedTypes;
@@ -921,26 +886,17 @@ void TaskThreadParameters::populateStandardCombo()
         if (std::find(groupedTypes.begin(), groupedTypes.end(), i) != groupedTypes.end()) {
             continue;
         }
-        const int rTypeBase = manager.findRelatedType(
-            i,
-            PartDesign::ThreadManager::RelationType::RType,
-            true
-        );
+        const int rTypeBase
+            = manager.findRelatedType(i, PartDesign::ThreadManager::RelationType::RType, true);
         if (rTypeBase >= 0 && thread->threadTypeMatchesFace(rTypeBase)) {
             continue;
         }
-        if (manager.findRelatedType(
-                i,
-                PartDesign::ThreadManager::RelationType::Decimal,
-                true
-            )
-            >= 0) {
+        if (manager.findRelatedType(i, PartDesign::ThreadManager::RelationType::Decimal, true) >= 0) {
             continue;
         }
 
-        std::vector<int> members = manager.findThreadDefinition(i)
-            ? manager.getTypeGroupMembers(i)
-            : std::vector<int> {};
+        std::vector<int> members = manager.findThreadDefinition(i) ? manager.getTypeGroupMembers(i)
+                                                                   : std::vector<int> {};
         if (members.empty() && manager.findThreadDefinition(i)) {
             members = manager.getSeriesGroupMembers(i);
         }
@@ -1011,18 +967,11 @@ void TaskThreadParameters::populateRTypeCheck()
     QSignalBlocker blocker(ui->rTypeCheck);
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    const int rTypeBase = manager.findRelatedType(
-        currentType,
-        PartDesign::ThreadManager::RelationType::RType,
-        true
-    );
+    const int rTypeBase
+        = manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::RType, true);
     const int rTypeVariant = rTypeBase >= 0
         ? currentType
-        : manager.findRelatedType(
-              currentType,
-              PartDesign::ThreadManager::RelationType::RType,
-              false
-          );
+        : manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::RType, false);
     const bool visible = rTypeVariant >= 0 && thread->threadTypeMatchesFace(rTypeVariant);
 
     ui->rTypeCheck->setChecked(rTypeBase >= 0);
@@ -1052,12 +1001,11 @@ void TaskThreadParameters::populateSizeTypeCombo()
         ui->sizeTypeCombo->addItem(tr("Fractional"));
         ui->sizeTypeCombo->addItem(tr("Decimal"));
     }
-    const bool decimal
-        = thread->getThreadManager().findRelatedType(
-              thread->ThreadType.getValue(),
-              PartDesign::ThreadManager::RelationType::Decimal,
-              true
-          )
+    const bool decimal = thread->getThreadManager().findRelatedType(
+                             thread->ThreadType.getValue(),
+                             PartDesign::ThreadManager::RelationType::Decimal,
+                             true
+                         )
         >= 0;
     ui->sizeTypeCombo->setCurrentIndex(decimal ? 1 : 0);
 }
@@ -1070,17 +1018,9 @@ bool TaskThreadParameters::isSizeTypeAvailable() const
     }
     const auto& manager = thread->getThreadManager();
     const int currentType = thread->ThreadType.getValue();
-    if (manager.findRelatedType(
-            currentType,
-            PartDesign::ThreadManager::RelationType::Decimal,
-            true
-        )
+    if (manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, true)
             >= 0
-        || manager.findRelatedType(
-               currentType,
-               PartDesign::ThreadManager::RelationType::Decimal,
-               false
-           )
+        || manager.findRelatedType(currentType, PartDesign::ThreadManager::RelationType::Decimal, false)
             >= 0) {
         return true;
     }
@@ -1089,11 +1029,7 @@ bool TaskThreadParameters::isSizeTypeAvailable() const
     }
     const std::vector<int> members = manager.getSeriesGroupMembers(currentType);
     return std::any_of(members.begin(), members.end(), [&manager](int member) {
-        return manager.findRelatedType(
-                   member,
-                   PartDesign::ThreadManager::RelationType::Decimal,
-                   false
-               )
+        return manager.findRelatedType(member, PartDesign::ThreadManager::RelationType::Decimal, false)
             >= 0;
     });
 }
@@ -1296,9 +1232,7 @@ void TaskThreadParameters::populateSeriesCombo()
     };
 
     const auto& manager = thread->getThreadManager();
-    const auto* leader = thread->ThreadType.isValid()
-        ? manager.findSeries(currentType)
-        : nullptr;
+    const auto* leader = thread->ThreadType.isValid() ? manager.findSeries(currentType) : nullptr;
     if (leader && leader->isSeriesFirst) {
         const int decimalBase = manager.findRelatedType(
             currentType,
@@ -1570,8 +1504,10 @@ void TaskThreadParameters::changedObject(const App::Document&, const App::Proper
         );
         updateFieldVisibility();
     }
-    else if (&property == &thread->UseCustomThreadPitch || &property == &thread->UseCustomThreadSize
-             || &property == &thread->CustomThreadPitch || &property == &thread->CustomThreadSize) {
+    else if (
+        &property == &thread->UseCustomThreadPitch || &property == &thread->UseCustomThreadSize
+        || &property == &thread->CustomThreadPitch || &property == &thread->CustomThreadSize
+    ) {
         populateSizeCombo();
         populateSeriesCombo();
         updateCustomFields();

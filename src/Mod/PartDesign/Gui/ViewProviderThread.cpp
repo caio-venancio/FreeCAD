@@ -142,12 +142,10 @@ void ViewProviderThread::updateData(const App::Property* prop)
         return;
     }
 
-    if (prop == &thread->CosmeticThread || prop == &thread->ModelThread
-        || prop == &thread->LateralFace
-        || prop == &thread->StartPlane || prop == &thread->UpToGeometry
-        || prop == &thread->DepthType || prop == &thread->Depth || prop == &thread->Diameter
-        || prop == &thread->ThreadSize || prop == &thread->ThreadPitch
-        || prop == &thread->ThreadType || prop == &thread->Shape) {
+    if (prop == &thread->CosmeticThread || prop == &thread->ModelThread || prop == &thread->LateralFace
+        || prop == &thread->StartPlane || prop == &thread->UpToGeometry || prop == &thread->DepthType
+        || prop == &thread->Depth || prop == &thread->Diameter || prop == &thread->ThreadSize
+        || prop == &thread->ThreadPitch || prop == &thread->ThreadType || prop == &thread->Shape) {
         if (thread->getParents().empty()) {
             return;
         }
@@ -267,7 +265,6 @@ void ViewProviderThread::syncExternalPreviewVisibility()
 
 SoSeparator* ViewProviderThread::createThreadTextureSeparator()
 {
-
     auto* thread = getObject<PartDesign::Thread>();
     if (!thread) {
         return nullptr;
@@ -507,7 +504,6 @@ std::vector<TopoDS_Face> ViewProviderThread::collectBoreFaces(
 
 App::Material ViewProviderThread::getGlobalMaterial()
 {
-
     if (auto* materialProp = dynamic_cast<App::PropertyMaterial*>(getPropertyByName("Material"))) {
         return materialProp->getValue();
     }
@@ -632,7 +628,6 @@ bool ViewProviderThread::generateBoreMeshData(
     std::vector<SbVec2f>& uvs
 ) const
 {
-
     const double threadPitch = thread->getThreadPitch();
     if (!std::isfinite(threadPitch) || threadPitch <= Precision::Confusion()) {
         return false;
@@ -711,7 +706,6 @@ bool ViewProviderThread::isHoleThreadVisible() const
 
 bool ViewProviderThread::isThreadVisible() const
 {
-
     auto* thread = getObject<PartDesign::Thread>();
     if (!thread) {
         return false;
@@ -753,7 +747,6 @@ bool ViewProviderThread::isThreadVisible() const
 
 void ViewProviderThread::updateOverlay()
 {
-
     auto* thread = getObject<PartDesign::Thread>();
     if (!thread) {
         return;

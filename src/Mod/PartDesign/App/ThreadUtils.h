@@ -24,20 +24,10 @@
 
 #pragma once
 
-
-#include <BRepAdaptor_Curve.hxx>
-#include <gp_Ax2.hxx>
-#include <TopoDS_Wire.hxx>
-
-#include <Mod/Part/App/TopoShape.h>
-#include <Mod/PartDesign/PartDesignGlobal.h>
-
 #include "ThreadManager.h"
 
 namespace PartDesign
 {
-
-
 class PartDesignExport ThreadUtils
 {
 public:
@@ -65,21 +55,14 @@ public:
     );
     App::DocumentObjectExecReturn* validateParameters(const App::PropertyLinkSub& lateralFace);
     bool isInternalFace(const App::PropertyLinkSub& faceProp, const TopoDS_Shape& solid);
-    gp_Vec getThreadZAxis(
-        const App::PropertyLinkSub& lateralFace,
-        bool throwOnInvalid = true
-    ) const;
+    gp_Vec getThreadZAxis(const App::PropertyLinkSub& lateralFace, bool throwOnInvalid = true) const;
     gp_Vec computePerpendicular(const gp_Vec&) const;
     gp_Pnt getThreadStartPoint(
         const App::PropertyLinkSub& lateralFace,
         const App::PropertyLinkSub& startPlane
     );
 
-    gp_Pnt getPointFromFace(
-        const App::PropertyLinkSub& lateralFace,
-        const gp_Dir& zDir,
-        bool atEnd
-    ) const;
+    gp_Pnt getPointFromFace(const App::PropertyLinkSub& lateralFace, const gp_Dir& zDir, bool atEnd) const;
     /// Major/minor diameters are measured at startPoint; length follows the face axis.
     Part::TopoShape cutExternalBase(
         Part::TopoShape base,
@@ -134,6 +117,7 @@ public:
         double trimmingEnd,
         double pitch
     ) const;
+
 private:
     Part::TopoShape prepareThreadProfile(
         const ThreadParameters& params,
@@ -156,11 +140,7 @@ private:
     void rotateToNormal(const gp_Dir& helixAxis, const gp_Dir& normalAxis, TopoDS_Shape& helixShape) const;
     gp_Pnt getPlaneLineIntersection(const gp_Pln& plane, const gp_Lin& line);
     std::vector<gp_Pnt> findLineCurveIntersections(const gp_Lin& line, const BRepAdaptor_Curve& curve);
-    gp_Pnt findAxisIntersection(
-        const TopoDS_Shape& shape,
-        const gp_Ax1& axis,
-        bool isForwardFromOrigin
-    );
+    gp_Pnt findAxisIntersection(const TopoDS_Shape& shape, const gp_Ax1& axis, bool isForwardFromOrigin);
     static TopoDS_Face getSelectedFace(const App::PropertyLinkSub& faceProp);
     static TopoDS_Shape getSelectedSubShape(const App::PropertyLinkSub& prop);
 

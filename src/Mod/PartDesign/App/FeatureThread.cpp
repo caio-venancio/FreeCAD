@@ -22,29 +22,12 @@
  *                                                                          *
  ***************************************************************************/
 
-#include <algorithm>
-#include <cmath>
-#include <iomanip>
-#include <sstream>
-#include <stdexcept>
-
-#include <BRepPrimAPI_MakeCylinder.hxx>
-#include <gp_Lin.hxx>
-#include <Bnd_Box.hxx>
-#include <BRepBndLib.hxx>
-#include <TopExp_Explorer.hxx>
-#include <TopTools_ListOfShape.hxx>
-
-#include <Base/Tools.h>
 #include <Mod/Part/App/TopoShapeOpCode.h>
 
 #include "FeatureThread.h"
-#include "FeatureDressUp.h"
-#include "ThreadUtils.h"
 
 namespace PartDesign
 {
-
 PROPERTY_SOURCE(PartDesign::Thread, PartDesign::DressUp)
 
 Thread::Thread()
@@ -105,7 +88,7 @@ Thread::Thread()
         (0L),
         "Thread",
         App::Prop_None,
-        QT_TRANSLATE_NOOP("App::Property", "Thread size")
+        QT_TRANSLATE_NOOP("App::Property", "Thread pitch")
     );
     ThreadPitch.setEnums(threadManager.getThreadPitches(
         ThreadType.getValue(),
@@ -213,7 +196,7 @@ Thread::Thread()
         ("---"),
         "Thread",
         App::Prop_None,
-        QT_TRANSLATE_NOOP("App::Property", "Name")
+        QT_TRANSLATE_NOOP("App::Property", "Thread Designation")
     );
 
     ADD_PROPERTY_TYPE(
@@ -221,7 +204,7 @@ Thread::Thread()
         (nullptr),
         "Thread",
         (App::PropertyType)(App::Prop_None),
-        QT_TRANSLATE_NOOP("App::Property", "LateralFace")
+        QT_TRANSLATE_NOOP("App::Property", "Lateral Face")
     );
 
     ADD_PROPERTY_TYPE(
@@ -310,27 +293,20 @@ Thread::ThreadExtent Thread::resolveThreadExtent(
         length = std::min(Depth.getValue(), availableLength);
     }
     else if (method == "UpToFirst") {
-        ThreadManager::ThreadInfo threadInfo
-            = threadManager.getThreadInfo(
-                ThreadType.getValue(),
-                ThreadSize.getValue(),
-                ThreadPitch.getValue(),
-                getThreadSeriesName(),
-                getCustomThreadValues()
-            );
+        ThreadManager::ThreadInfo threadInfo = threadManager.getThreadInfo(
+            ThreadType.getValue(),
+            ThreadSize.getValue(),
+            ThreadPitch.getValue(),
+            getThreadSeriesName(),
+            getCustomThreadValues()
+        );
         if (threadInfo.definition) {
-            double clearance = UseCustomThreadClearance.getValue()
-                ? CustomThreadClearance.getValue()
-                : getThreadClassClearance();
+            double clearance = UseCustomThreadClearance.getValue() ? CustomThreadClearance.getValue()
+                                                                   : getThreadClassClearance();
             double radialClearance = clearance / 2.0;
             double majorRadius = threadInfo.majorDiameter / 2.0
                 + (IsInternal.getValue() ? radialClearance : -radialClearance);
-            length = threadUtils.getUpToFirstLength(
-                LateralFace,
-                StartPlane,
-                base,
-                majorRadius
-            );
+            length = threadUtils.getUpToFirstLength(LateralFace, StartPlane, base, majorRadius);
         }
     }
     else if (method == "ThroughAll") {
@@ -339,7 +315,6 @@ Thread::ThreadExtent Thread::resolveThreadExtent(
             : cylinderHeight;
     }
     else if (method == "UpToGeometry") {
-        // TODO: limit UpToGeometry to not be upper than startplane
         length = threadUtils.getUpToGeometryLength(UpToGeometry, LateralFace, StartPlane);
     }
     else {
@@ -364,8 +339,7 @@ short Thread::mustExecute() const
         || UseCustomThreadClearance.isTouched() || CustomThreadClearance.isTouched()
         || UseCustomThreadPitch.isTouched() || CustomThreadPitch.isTouched()
         || UseCustomThreadSize.isTouched() || CustomThreadSize.isTouched()
-        || ThreadTruncated.isTouched() || ModelThread.isTouched()
-        || CosmeticThread.isTouched()) {
+        || ThreadTruncated.isTouched() || ModelThread.isTouched() || CosmeticThread.isTouched()) {
         return 1;
     }
     return DressUp::mustExecute();
@@ -408,37 +382,29 @@ App::DocumentObjectExecReturn* Thread::execute()
         bool hasPitchMismatch = false;
         double definedDiameter = 0.0;
         if (custom.size) {
-            ThreadManager::ThreadInfo threadInfo
-                = threadManager.getThreadInfo(
-                    ThreadType.getValue(),
-                    ThreadSize.getValue(),
-                    ThreadPitch.getValue(),
-                    series,
-                    custom
-                );
+            ThreadManager::ThreadInfo threadInfo = threadManager.getThreadInfo(
+                ThreadType.getValue(),
+                ThreadSize.getValue(),
+                ThreadPitch.getValue(),
+                series,
+                custom
+            );
             if (!threadInfo.definition) {
                 return new App::DocumentObjectExecReturn(
                     QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
                 );
             }
-            definedDiameter = threadManager.getSupportDiameter(
-                threadInfo,
-                IsInternal.getValue(),
-                isTruncated
-            );
+            definedDiameter
+                = threadManager.getSupportDiameter(threadInfo, IsInternal.getValue(), isTruncated);
         }
         else if (!IsInternal.getValue()) {
-            std::vector<double> diameters = threadManager.getThreadSizeValues(
-                ThreadType.getValue()
-            );
-            int nearestSize = threadManager.findNearestThreadSize(
-                ThreadType.getValue(),
-                diameter
-            );
+            std::vector<double> diameters = threadManager.getThreadSizeValues(ThreadType.getValue());
+            int nearestSize = threadManager.findNearestThreadSize(ThreadType.getValue(), diameter);
             if (nearestSize < 0 || nearestSize >= static_cast<int>(diameters.size())) {
-                return new App::DocumentObjectExecReturn(
-                    QT_TRANSLATE_NOOP("Exception", "Thread error: Thread size index out of definition range.")
-                );
+                return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
+                    "Exception",
+                    "Thread error: Thread size index out of definition range"
+                ));
             }
             definedDiameter = diameters[nearestSize];
             hasSizeMismatch = nearestSize != ThreadSize.getValue();
@@ -454,7 +420,7 @@ App::DocumentObjectExecReturn* Thread::execute()
             if (!threadInfo.definition || threadInfo.sizeIndex < 0) {
                 return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
                     "Exception",
-                    "Thread error: No thread definition found for the selected type."
+                    "Thread error: No thread definition found for the selected type"
                 ));
             }
             definedDiameter = threadInfo.minorDiameter;
@@ -469,20 +435,16 @@ App::DocumentObjectExecReturn* Thread::execute()
                 + (IsInternal.getValue() ? "internal" : "external")
                 + " thread does not match the support diameter "
                 + ThreadManager::formatTrimmedDecimal(diameter, 7) + " mm.";
-            ThreadManager::ThreadInfo threadInfo
-                = threadManager.getThreadInfo(
-                    ThreadType.getValue(),
-                    ThreadSize.getValue(),
-                    ThreadPitch.getValue(),
-                    series,
-                    custom
-                );
+            ThreadManager::ThreadInfo threadInfo = threadManager.getThreadInfo(
+                ThreadType.getValue(),
+                ThreadSize.getValue(),
+                ThreadPitch.getValue(),
+                series,
+                custom
+            );
             if (threadInfo.definition) {
-                double supportDiameter = threadManager.getSupportDiameter(
-                    threadInfo,
-                    IsInternal.getValue(),
-                    isTruncated
-                );
+                double supportDiameter
+                    = threadManager.getSupportDiameter(threadInfo, IsInternal.getValue(), isTruncated);
                 msg += " Try " + ThreadManager::formatTrimmedDecimal(supportDiameter, 7) + " mm.";
             }
             return new App::DocumentObjectExecReturn(msg.c_str());
@@ -492,12 +454,13 @@ App::DocumentObjectExecReturn* Thread::execute()
 
         double cylinderHeight = 0.0;
         double projStart = 0.0;
+        
         ThreadExtent extent = resolveThreadExtent(base, cylinderHeight, projStart);
         gp_Pnt startPoint = extent.origin;
         const double length = extent.length;
+
         gp_Vec zDir(extent.direction);
         gp_Vec xDir = threadUtils.computePerpendicular(zDir);
-
         gp_Dir axisDir(zDir);
         gp_Pnt faceStart = threadUtils.getPointFromFace(LateralFace, axisDir, false);
 
@@ -507,7 +470,6 @@ App::DocumentObjectExecReturn* Thread::execute()
                 "Thread error: Start point is above the top of the cylinder face"
             ));
         }
-
 
         if (ModelThread.getValue()) {
             const double selectedPitch = getThreadPitch();
@@ -533,14 +495,13 @@ App::DocumentObjectExecReturn* Thread::execute()
                     QT_TRANSLATE_NOOP("Exception", "Thread error: Requested depth reaches the cone apex or has an invalid support radius")
                 );
             }
-            ThreadManager::ThreadInfo threadInfo
-                = threadManager.getThreadInfo(
-                    ThreadType.getValue(),
-                    ThreadSize.getValue(),
-                    ThreadPitch.getValue(),
-                    series,
-                    custom
-                );
+            ThreadManager::ThreadInfo threadInfo = threadManager.getThreadInfo(
+                ThreadType.getValue(),
+                ThreadSize.getValue(),
+                ThreadPitch.getValue(),
+                series,
+                custom
+            );
             if (!threadInfo.definition) {
                 return new App::DocumentObjectExecReturn(
                     QT_TRANSLATE_NOOP("Exception", "Thread error: No thread definition selected")
@@ -560,9 +521,8 @@ App::DocumentObjectExecReturn* Thread::execute()
             params.threadInfo = threadInfo;
             params.isInternal = IsInternal.getValue();
             params.isTruncated = isTruncated;
-            params.clearance = (UseCustomThreadClearance.getValue()
-                                   ? CustomThreadClearance.getValue()
-                                   : getThreadClassClearance())
+            params.clearance = (UseCustomThreadClearance.getValue() ? CustomThreadClearance.getValue()
+                                                                    : getThreadClassClearance())
                 / 2.0;
             params.usefulLength = usefulThreadLength;
             params.faceSlope = faceSlope;
@@ -583,17 +543,14 @@ App::DocumentObjectExecReturn* Thread::execute()
                     "Thread error: Thread depth does not overlap the selected face"
                 ));
             }
-            double entranceExtension = hasInternalLimit && !StartPlane.getValue()
-                ? selectedPitch
-                : 0.0;
-            double generatedThreadLength = usefulThreadLength + params.nearTrim
-                + params.farTrim + entranceExtension;
+            double entranceExtension = hasInternalLimit && !StartPlane.getValue() ? selectedPitch
+                                                                                  : 0.0;
+            double generatedThreadLength = usefulThreadLength + params.nearTrim + params.farTrim
+                + entranceExtension;
 
             if (!IsInternal.getValue()) {
-
                 double majorDiameter = diameter + 2.0 * trimmingStart * faceSlope;
-                double minorDiameter = supportDiameter
-                    + 2.0 * trimmingStart * faceSlope;
+                double minorDiameter = supportDiameter + 2.0 * trimmingStart * faceSlope;
 
                 base = threadUtils.cutExternalBase(
                     base,
@@ -604,7 +561,6 @@ App::DocumentObjectExecReturn* Thread::execute()
                     startPoint.Translated(zDir * trimmingStart)
                 );
             }
-
 
             gp_Ax2 axis(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(zDir), gp_Dir(xDir));
             TopoDS_Shape thread = threadUtils.makeThread(
@@ -641,7 +597,6 @@ App::DocumentObjectExecReturn* Thread::execute()
                 );
             }
 
-
             thread = threadUtils.trimThreadEnds(
                 thread,
                 gp_Ax1(startPoint, gp_Dir(zDirUnit)),
@@ -651,7 +606,6 @@ App::DocumentObjectExecReturn* Thread::execute()
             );
 
             Part::TopoShape protoThread(thread);
-
             if (base.isNull()) {
                 Shape.setValue(protoThread);
                 AddSubShape.setValue(protoThread);
@@ -670,9 +624,7 @@ App::DocumentObjectExecReturn* Thread::execute()
             Part::TopoShape boolOp;
             boolOp.makeElementBoolean(maker, {base, protoThread}, nullptr, FuzzyTolerance.getValue());
             boolOp = getSolid(boolOp);
-
             boolOp = refineShapeIfActive(boolOp);
-
             if (!isSingleSolidRuleSatisfied(boolOp.getShape())) {
                 return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
                     "Exception",
@@ -690,7 +642,6 @@ App::DocumentObjectExecReturn* Thread::execute()
             this->positionByBaseFeature();
             this->Shape.setValue(base);
         }
-
         return App::DocumentObject::StdReturn;
     }
     catch (const Standard_Failure& e) {
@@ -725,9 +676,8 @@ void Thread::onDocumentRestored()
 
     std::vector<std::string> ids = threadManager.getThreadTypeEnums();
     if (ids != ThreadType.getEnumVector()) {
-        std::string savedPitch = ThreadPitch.isValid()
-            ? ThreadPitch.getValueAsString()
-            : std::string();
+        std::string savedPitch = ThreadPitch.isValid() ? ThreadPitch.getValueAsString()
+                                                       : std::string();
         ThreadType.setEnums(ids);
         ThreadPitch.setValue(savedPitch.c_str());
     }
@@ -748,9 +698,8 @@ void Thread::onDocumentRestored()
     if (!threadDefinition.id.empty()) {
         const auto& series = threadDefinition.seriesNames;
         if (series != ThreadSeries.getEnumVector()) {
-            std::string pitch = ThreadPitch.isValid()
-                ? ThreadPitch.getValueAsString()
-                : std::string();
+            std::string pitch = ThreadPitch.isValid() ? ThreadPitch.getValueAsString()
+                                                      : std::string();
             ThreadSeries.setEnums(series);
             ThreadPitch.setValue(pitch.c_str());
         }
@@ -790,8 +739,7 @@ bool Thread::threadTypeMatchesFace(int threadType) const
 
 void Thread::updateThreadClasses()
 {
-    bool isNone = !ThreadType.isValid()
-        || std::string(ThreadType.getValueAsString()) == "None";
+    bool isNone = !ThreadType.isValid() || std::string(ThreadType.getValueAsString()) == "None";
     std::vector<std::string> classes;
     if (!isNone) {
         classes = threadManager.getThreadClasses(ThreadType.getValue(), IsInternal.getValue());
@@ -1049,8 +997,10 @@ void Thread::onChanged(const App::Property* prop)
         }
         updateThreadDesignation();
     }
-    else if (prop == &ThreadPitch || prop == &ThreadDirection || prop == &ThreadClass
-             || prop == &ThreadTruncated) {
+    else if (
+        prop == &ThreadPitch || prop == &ThreadDirection || prop == &ThreadClass
+        || prop == &ThreadTruncated
+    ) {
         updateThreadDesignation();
     }
     else if (prop == &LateralFace || prop == &StartPlane) {
@@ -1087,14 +1037,13 @@ void Thread::onChanged(const App::Property* prop)
         const CustomThreadValues custom = getCustomThreadValues();
         const bool isTruncated = isThreadTruncated();
         if (custom.size) {
-            double size = IsInternal.getValue()
-                ? threadManager.getMajorDiameterForMinor(
-                      ThreadType.getValue(),
-                      diameter,
-                      custom.pitch.value_or(0.0),
-                      isTruncated
-                  )
-                : diameter;
+            double size = IsInternal.getValue() ? threadManager.getMajorDiameterForMinor(
+                                                      ThreadType.getValue(),
+                                                      diameter,
+                                                      custom.pitch.value_or(0.0),
+                                                      isTruncated
+                                                  )
+                                                : diameter;
             if (std::abs(size - CustomThreadSize.getValue()) > Precision::Confusion()) {
                 CustomThreadSize.setValue(size);
             }

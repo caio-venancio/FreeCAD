@@ -25,9 +25,7 @@
 #pragma once
 
 #include <BRepAdaptor_Curve.hxx>
-#include <TopoDS_Wire.hxx>
 
-#include <Mod/Part/App/TopoShape.h>
 #include <Mod/PartDesign/PartDesignGlobal.h>
 
 namespace App
@@ -37,71 +35,70 @@ class VarSet;
 
 namespace PartDesign
 {
-
 static constexpr size_t ThreadClass_ISOmetric_data_size_utils = 25;
 
-    struct CustomThreadValues
+struct CustomThreadValues
+{
+    std::optional<double> pitch;
+    std::optional<double> size;
+};
+
+class ThreadDefinition
+{
+public:
+    enum class ProfileStatus
     {
-        std::optional<double> pitch;
-        std::optional<double> size;
+        Missing,
+        Valid,
+        Invalid
     };
 
-    class ThreadDefinition
+    struct Profile
     {
-    public:
-        enum class ProfileStatus
-        {
-            Missing,
-            Valid,
-            Invalid
-        };
-
-        struct Profile
-        {
-            Part::TopoShape wire;
-            double minX {0.0};
-            double maxX {0.0};
-            double minY {0.0};
-            double maxY {0.0};
-            ProfileStatus status {ProfileStatus::Missing};
-            std::string error;
-        };
-
-        std::string id;
-        std::string name;
-        bool isConical {false};
-        bool isInternalOnly {false};
-        bool isExternalOnly {false};
-        bool isPitchSelectable {true};
-        bool hasLeftHand {true};
-        std::string rTypeOf;
-        std::string decimalOf;
-        bool isSeriesFirst {false};
-        std::vector<std::string> sizes;
-        std::vector<std::string> minorDiameters;
-        std::vector<std::string> pitches;
-        std::vector<std::string> designations;
-        std::vector<std::string> tapDrills;
-        std::vector<std::string> internalClearances;
-        std::vector<std::string> externalClearances;
-        std::vector<std::string> series;
-        std::vector<std::string> seriesNames;
-        std::string standard;
-        bool hasCustomPitch {false};
-        std::string pitchUnit {"mm"};
-        bool hasCustomSize {false};
-        std::string customSizeUnit {"mm"};
-        std::string customSeriesDesignation;
-        Profile profile;
-        Profile externalProfile;
-        bool hasTruncatedDefault {false};
-        bool isTruncatedByDefault {false};
-        Profile truncatedProfile;
-
-        bool canTruncate() const;
-        double getTruncationOffset(double pitch) const;
-        bool matchesSeries(size_t row, const std::string& seriesName) const;
+        Part::TopoShape wire;
+        double minX {0.0};
+        double maxX {0.0};
+        double minY {0.0};
+        double maxY {0.0};
+        ProfileStatus status {ProfileStatus::Missing};
+        std::string error;
     };
+
+    std::string id;
+    std::string name;
+    bool isConical {false};
+    bool isInternalOnly {false};
+    bool isExternalOnly {false};
+    bool isPitchSelectable {true};
+    bool hasLeftHand {true};
+    std::string rTypeOf;
+    std::string decimalOf;
+    bool isSeriesFirst {false};
+    std::vector<std::string> sizes;
+    std::vector<std::string> minorDiameters;
+    std::vector<std::string> pitches;
+    std::vector<std::string> designations;
+    std::vector<std::string> tapDrills;
+    std::vector<std::string> internalClearances;
+    std::vector<std::string> externalClearances;
+    std::vector<std::string> series;
+    std::vector<std::string> seriesNames;
+    std::string standard;
+    bool hasCustomPitch {false};
+    std::string pitchUnit {"mm"};
+    bool hasCustomSize {false};
+    std::string customSizeUnit {"mm"};
+    std::string customSeriesDesignation;
+    Profile profile;
+    Profile externalProfile;
+    bool hasTruncatedDefault {false};
+    bool isTruncatedByDefault {false};
+    Profile truncatedProfile;
+
+    bool canTruncate() const;
+    double getTruncationOffset(double pitch) const;
+    bool matchesSeries(size_t row, const std::string& seriesName) const;
+};
 
 class PartDesignExport ThreadManager
 {
@@ -169,10 +166,7 @@ public:
         const std::string& series = {},
         const CustomThreadValues& custom = {}
     ) const;
-    std::vector<std::string> getThreadSeriesForSize(
-        int threadType,
-        int threadDiameter
-    ) const;
+    std::vector<std::string> getThreadSeriesForSize(int threadType, int threadDiameter) const;
     std::vector<std::string> getThreadClasses(int threadType, bool isInternal) const;
     const ThreadDefinition& getThreadDefinition(const App::PropertyEnumeration& threadType) const;
     const ThreadDefinition* findThreadDefinition(int threadType) const;
@@ -221,6 +215,7 @@ public:
     ) const;
     double getThreadClassClearance(double pitch, const App::PropertyEnumeration& threadClass) const;
     static std::string formatTrimmedDecimal(double value, int maxDecimals);
+
 private:
     static std::vector<double> getThreadSizeValues(const ThreadDefinition& definition);
     std::vector<std::pair<double, size_t>> getThreadPitchRows(
@@ -233,11 +228,7 @@ private:
         double majorDiameter,
         double pitch
     ) const;
-    double getMinorDiameterForRow(
-        const ThreadDefinition& definition,
-        size_t row,
-        bool isExternal
-    ) const;
+    double getMinorDiameterForRow(const ThreadDefinition& definition, size_t row, bool isExternal) const;
     double getMinorDiameterForRow(
         const ThreadDefinition& definition,
         size_t row,
@@ -252,10 +243,7 @@ private:
         double pitch,
         bool isExternal
     ) const;
-    double getMinorDiameter(
-        const ThreadInfo& threadInfo,
-        bool isExternal
-    ) const;
+    double getMinorDiameter(const ThreadInfo& threadInfo, bool isExternal) const;
     std::string buildThreadDesignation(
         const ThreadInfo& threadInfo,
         bool isLeftHanded,
@@ -283,7 +271,6 @@ private:
 
     static constexpr double minorDiameterFuseOverlap = 0.01;
 
-    // TODO: ThreadLibrary should be static member or singleton to improve performance
     ThreadDefinition emptyDefinition;
     std::vector<ThreadDefinition> definitions;
     std::optional<ThreadDefinition> readThreadDefinition(const Base::FileInfo& file);

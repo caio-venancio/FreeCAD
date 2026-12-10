@@ -22,33 +22,13 @@
  *                                                                          *
  ***************************************************************************/
 
-#include <algorithm>
-#include <cctype>
-#include <cerrno>
-#include <cstdlib>
-#include <iterator>
-#include <cmath>
-#include <iomanip>
-#include <limits>
-#include <sstream>
-#include <stdexcept>
-#include <map>
-#include <vector>
-
-#include <QObject>
-
 #include <TopoDS.hxx>
-#include <TopoDS_Wire.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepTools_WireExplorer.hxx>
-#include <BRepAdaptor_Curve.hxx>
-#include <Precision.hxx>
 
 #include <App/VarSet.h>
-#include "App/Document.h"
-#include <Mod/Part/App/TopoShape.h>
+#include <App/Document.h>
 #include <Mod/Part/App/Part2DObject.h>
-#include <Base/Console.h>
 #include <Mod/Spreadsheet/App/Sheet.h>
 
 #include "ThreadManager.h"
@@ -80,8 +60,7 @@ bool ThreadManager::isUnifiedThread(const std::string& threadType, bool includeR
     if (threadType == "UNC" || threadType == "UNF" || threadType == "UNEF") {
         return true;
     }
-    return includeRType
-        && (threadType == "UNRC" || threadType == "UNRF" || threadType == "UNREF");
+    return includeRType && (threadType == "UNRC" || threadType == "UNRF" || threadType == "UNREF");
 }
 
 const ThreadDefinition& ThreadManager::checkThreadDefinition(int threadType) const
@@ -194,8 +173,7 @@ std::string ThreadManager::filterSpreadsheetText(std::string text, bool lower)
 
 bool ThreadDefinition::canTruncate() const
 {
-    return hasTruncatedDefault
-        && truncatedProfile.status == ProfileStatus::Valid
+    return hasTruncatedDefault && truncatedProfile.status == ProfileStatus::Valid
         && !truncatedProfile.wire.isNull();
 }
 
@@ -276,7 +254,6 @@ const char* ThreadManager::ThreadTypeEnums[] = {
 std::vector<std::string> ThreadManager::getThreadTypeEnums() const
 {
     std::vector<std::string> threadTypeEnums;
-
     for (const auto& definition : definitions) {
         threadTypeEnums.push_back(definition.id);
     }
@@ -287,7 +264,6 @@ std::vector<std::string> ThreadManager::getThreadTypeEnums() const
 std::vector<std::string> ThreadManager::getThreadTypeNameEnums() const
 {
     std::vector<std::string> threadTypeNameEnums;
-
     for (const auto& definition : definitions) {
         threadTypeNameEnums.push_back(definition.name);
     }
@@ -482,8 +458,7 @@ double ThreadManager::computeMinorDiameter(
         = estimateKnownMinorDiameter(definition.id, majorDiameter, pitch);
 
     if (!minorDiameter) {
-        const ThreadDefinition::Profile* profile
-            = selectThreadProfile(definition, !isExternal, false);
+        const ThreadDefinition::Profile* profile = selectThreadProfile(definition, !isExternal, false);
 
         if (!profile) {
             return 0.0;
@@ -505,10 +480,7 @@ double ThreadManager::computeMinorDiameter(
     return *minorDiameter;
 }
 
-double ThreadManager::getMinorDiameter(
-    const ThreadInfo& threadInfo,
-    bool isExternal
-) const
+double ThreadManager::getMinorDiameter(const ThreadInfo& threadInfo, bool isExternal) const
 {
     if (!threadInfo.definition) {
         return 0.0;
@@ -558,8 +530,7 @@ double ThreadManager::getMinorDiameter(
     const CustomThreadValues& custom
 ) const
 {
-    ThreadInfo threadInfo
-        = getThreadInfo(threadType, size, pitch, series, custom);
+    ThreadInfo threadInfo = getThreadInfo(threadType, size, pitch, series, custom);
     return getMinorDiameter(threadInfo, true);
 }
 
@@ -577,8 +548,7 @@ double ThreadManager::getSupportDiameter(
     if (!isInternalThread) {
         return threadInfo.majorDiameter;
     }
-    double offset
-        = isTruncated ? threadInfo.definition->getTruncationOffset(threadInfo.pitch) : 0.0;
+    double offset = isTruncated ? threadInfo.definition->getTruncationOffset(threadInfo.pitch) : 0.0;
     return getMinorDiameter(threadInfo, false) + offset;
 }
 
@@ -598,12 +568,11 @@ double ThreadManager::getMajorDiameterForMinor(
         return supportDiameter;
     }
     const auto& definition = *def;
-    const double minorDiameter
-        = supportDiameter - (isTruncated ? definition.getTruncationOffset(pitch) : 0.0);
+    const double minorDiameter = supportDiameter
+        - (isTruncated ? definition.getTruncationOffset(pitch) : 0.0);
     size_t rowCount = std::min(definition.sizes.size(), definition.pitches.size());
     for (size_t row = 0; row < rowCount; ++row) {
-        if (std::abs(parseThreadValue(definition.pitches[row]) - pitch)
-            >= threadDefinitionTolerance) {
+        if (std::abs(parseThreadValue(definition.pitches[row]) - pitch) >= threadDefinitionTolerance) {
             continue;
         }
         double rowMinor = getMinorDiameterForRow(definition, row, false);
@@ -706,10 +675,7 @@ double ThreadManager::getThreadPitch(
     return pitch;
 }
 
-std::vector<std::string> ThreadManager::getThreadSeriesForSize(
-    int threadType,
-    int threadDiameter
-) const
+std::vector<std::string> ThreadManager::getThreadSeriesForSize(int threadType, int threadDiameter) const
 {
     const auto& definition = checkThreadDefinition(threadType);
     auto diameters = getThreadSizeValues(definition);
@@ -794,8 +760,8 @@ int ThreadManager::findRelatedType(int threadType, RelationType kind, bool findB
         return -1;
     }
 
-    const std::string& field
-        = (kind == RelationType::RType) ? definition->rTypeOf : definition->decimalOf;
+    const std::string& field = (kind == RelationType::RType) ? definition->rTypeOf
+                                                             : definition->decimalOf;
     if (findBase ? field.empty() : !field.empty()) {
         return -1;
     }
@@ -936,8 +902,7 @@ std::string ThreadManager::buildThreadDesignation(
     const ThreadDefinition& definition = *threadInfo.definition;
     const bool isCustomSize = !threadInfo.row.has_value();
     bool hasRow = threadInfo.row && *threadInfo.row < definition.designations.size();
-    std::string rowDesignation = hasRow ? definition.designations[*threadInfo.row]
-                                        : std::string();
+    std::string rowDesignation = hasRow ? definition.designations[*threadInfo.row] : std::string();
     const std::string& id = definition.id;
     const bool hasClass = !threadClass.empty() && threadClass != "None";
     const bool hasLeftHand = isLeftHanded && definition.hasLeftHand;
@@ -974,8 +939,8 @@ std::string ThreadManager::buildThreadDesignation(
     }
 
     if (isUnifiedThread(id)) {
-        std::string designation = size + "-" + formatThreadsPerInch(threadInfo.pitch, isCustom) + " "
-            + seriesCode;
+        std::string designation = size + "-" + formatThreadsPerInch(threadInfo.pitch, isCustom)
+            + " " + seriesCode;
         if (hasClass) {
             designation += "-" + threadClass;
         }
@@ -1040,20 +1005,15 @@ double ThreadManager::getThreadClassClearance(
 int ThreadManager::findNearestThreadSize(int threadType, double diameter) const
 {
     std::vector<double> threadDiameters = getThreadSizeValues(threadType);
-
     if (threadDiameters.empty()) {
         return -1;
     }
 
     int bestIndex = 0;
     double bestDistance = std::abs(threadDiameters[0] - diameter);
-
     for (size_t i = 1; i < threadDiameters.size(); ++i) {
-
         const double currentDiameter = threadDiameters[i];
-
         const double distance = std::abs(currentDiameter - diameter);
-
         if (distance < bestDistance) {
             bestDistance = distance;
             bestIndex = static_cast<int>(i);
@@ -1062,6 +1022,7 @@ int ThreadManager::findNearestThreadSize(int threadType, double diameter) const
 
     return bestIndex;
 }
+
 ThreadManager::ThreadInfo ThreadManager::findNearestMinorThreadSize(
     int threadType,
     double diameter,
@@ -1128,13 +1089,12 @@ ThreadManager::ThreadInfo ThreadManager::findNearestMinorThreadSize(
         for (size_t pitchIndex = 0; pitchIndex < pitchRows.size(); ++pitchIndex) {
             const auto& [rowPitch, row] = pitchRows[pitchIndex];
             double majorDiameter = parseThreadValue(definition.sizes[row]);
-            double rowMinor
-                = getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false);
+            double rowMinor = getMinorDiameterForRow(definition, row, majorDiameter, rowPitch, false);
             if (rowMinor <= Precision::Confusion()) {
                 continue;
             }
-            double minorDiameter
-                = rowMinor + (isTruncated ? definition.getTruncationOffset(rowPitch) : 0.0);
+            double minorDiameter = rowMinor
+                + (isTruncated ? definition.getTruncationOffset(rowPitch) : 0.0);
             double distance = std::abs(minorDiameter - diameter);
             if (distance < bestDistance) {
                 bestDistance = distance;
@@ -1162,7 +1122,6 @@ void ThreadManager::readThreadDefinitions()
         App::Application::getUserAppDataDir() + "PartDesign/Thread"
     };
 
-
     definitions.clear();
 
     for (const auto& dir : dirs) {
@@ -1172,7 +1131,6 @@ void ThreadManager::readThreadDefinitions()
             if (file.extension() == "FCStd") {
                 try {
                     auto definition = readThreadDefinition(file);
-
                     if (!definition) {
                         Base::Console().error(
                             "Failed to read thread definition: %s\n",
@@ -1180,7 +1138,6 @@ void ThreadManager::readThreadDefinitions()
                         );
                         continue;
                     }
-
                     definitions.push_back(std::move(*definition));
                 }
                 catch (const Base::Exception& e) {
@@ -1215,6 +1172,7 @@ void ThreadManager::readThreadDefinitions()
             definitions[index].hasCustomSize = series->hasCustomSize;
         }
     }
+
     for (auto& definition : definitions) {
         if (definition.standard.empty()) {
             definition.standard = definition.name;
@@ -1225,23 +1183,17 @@ void ThreadManager::readThreadDefinitions()
     }
 }
 
-std::optional<ThreadDefinition> ThreadManager::readThreadDefinition(
-    const Base::FileInfo& file
-)
+std::optional<ThreadDefinition> ThreadManager::readThreadDefinition(const Base::FileInfo& file)
 {
     auto* oldDoc = App::GetApplication().getActiveDocument();
-
     auto* doc = App::GetApplication().openDocument(file.filePath().c_str(), {false, true});
-
     if (!doc) {
-        throw Base::RuntimeError("Unable to open thread definition.");
+        throw Base::RuntimeError(QT_TRANSLATE_NOOP("Exception", "Unable to open thread definition"));
     }
 
     try {
         auto definition = readThreadDocument(doc, file.filePath());
-
         App::GetApplication().closeDocument(doc->getName());
-
         if (oldDoc) {
             App::GetApplication().setActiveDocument(oldDoc->getName());
         }
@@ -1249,12 +1201,10 @@ std::optional<ThreadDefinition> ThreadManager::readThreadDefinition(
         if (!definition) {
             return std::nullopt;
         }
-
         return definition;
     }
     catch (...) {
         App::GetApplication().closeDocument(doc->getName());
-
         if (oldDoc) {
             App::GetApplication().setActiveDocument(oldDoc->getName());
         }
@@ -1377,6 +1327,7 @@ ThreadDefinition::Profile ThreadManager::readThreadProfile(
         return profile;
     }
 
+    // Custom profiles are planar in XY with X = 0 at major radius and axial Y in 0..1
     Base::BoundBox3d bounds = shape.getBoundBoxOptimal();
     const double tolerance = Precision::Confusion();
     if (bounds.MinZ < -tolerance || bounds.MaxZ > tolerance) {
@@ -1480,14 +1431,8 @@ void ThreadManager::findThreadProfiles(
     }
 }
 
-
 template<typename PropType, typename ValueType>
-static bool readVarSetValue(
-    App::VarSet* varset,
-    const char* name,
-    ValueType& target,
-    const char* typeName
-)
+static bool readVarSetValue(App::VarSet* varset, const char* name, ValueType& target, const char* typeName)
 {
     auto* prop = varset->getPropertyByName(name);
     if (!prop) {
@@ -1503,7 +1448,6 @@ static bool readVarSetValue(
 
 std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
 {
-
     ThreadDefinition definition;
 
     if (!doc) {
@@ -1578,8 +1522,12 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
     );
     readVarSetValue<App::PropertyString>(varset, "DecimalOf", definition.decimalOf, "string");
     readVarSetValue<App::PropertyBool>(varset, "SeriesFirst", definition.isSeriesFirst, "bool");
-    definition.hasTruncatedDefault
-        = readVarSetValue<App::PropertyBool>(varset, "Truncated", definition.isTruncatedByDefault, "bool");
+    definition.hasTruncatedDefault = readVarSetValue<App::PropertyBool>(
+        varset,
+        "Truncated",
+        definition.isTruncatedByDefault,
+        "bool"
+    );
 
     std::string pitchUnit;
     if (readVarSetValue<App::PropertyString>(varset, "PitchUnit", pitchUnit, "string")) {
@@ -1588,7 +1536,8 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         }
         else {
             Base::Console().warning(
-                "Thread definition '%s': property 'PitchUnit' has unsupported value '%s'. Using '%s'.\n",
+                "Thread definition '%s': property 'PitchUnit' has unsupported value '%s'. Using "
+                "'%s'.\n",
                 definition.id.c_str(),
                 pitchUnit.c_str(),
                 definition.pitchUnit.c_str()
@@ -1603,7 +1552,8 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
         }
         else {
             Base::Console().warning(
-                "Thread definition '%s': property 'CustomSizeUnit' has unsupported value '%s'. Using '%s'.\n",
+                "Thread definition '%s': property 'CustomSizeUnit' has unsupported value '%s'. "
+                "Using '%s'.\n",
                 definition.id.c_str(),
                 customSizeUnit.c_str(),
                 definition.customSizeUnit.c_str()
@@ -1621,7 +1571,6 @@ std::optional<ThreadDefinition> ThreadManager::findMetadata(App::Document* doc)
 
     return definition;
 }
-
 
 void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& definition)
 {
@@ -1673,7 +1622,6 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
             }
 
             for (int row = 1; row <= end.row(); ++row) {
-                // Collect a complete record before appending any row-associated fields.
                 std::map<std::string, std::string> rowData;
                 for (const auto& [name, target] : columnTargets) {
                     std::string cellText;
@@ -1686,7 +1634,6 @@ void ThreadManager::findSpreadsheets(App::Document* doc, ThreadDefinition& defin
                     rowData[name] = filterSpreadsheetText(cellText, false);
                 }
 
-                // Clearance columns contain independent enumeration options, not row data.
                 for (const auto& name : {"internalclearance", "externalclearance"}) {
                     if (!rowData[name].empty()) {
                         columnTargets.at(name)->push_back(rowData[name]);

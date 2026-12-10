@@ -47,7 +47,6 @@ class GizmoContainer;
 
 namespace PartDesignGui
 {
-
 class TaskThreadParameters: public TaskDressUpParameters
 {
     Q_OBJECT
